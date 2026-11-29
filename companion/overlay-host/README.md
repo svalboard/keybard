@@ -11,6 +11,13 @@ You choose what the overlay looks like in the **Overlay** panel of [Keybard](htt
 
 Keybard Overlay is now in your system tray, and it opens Keybard's Overlay dialog on [keybard.svalboard.com](https://keybard.svalboard.com) in your browser.
 
+To show or hide the overlay with a key, make a shortcut on the desktop (or in the Start menu) whose target is `"C:\path\to\KeybardOverlay\.runtime\pythonw.exe" "C:\path\to\KeybardOverlay\toggle.py"`, then set **Shortcut key** in its Properties (for example Ctrl+Alt+O). It toggles a running Keybard Overlay of the same Windows user and does nothing otherwise. Any other hotkey tool can run the same command. For GlazeWM, add this under `keybindings:` in `%USERPROFILE%\.glzr\glazewm\config.yaml` and reload the config (Alt+Shift+R by default):
+
+```yaml
+  - commands: ['shell-exec C:\path\to\KeybardOverlay\.runtime\pythonw.exe C:\path\to\KeybardOverlay\toggle.py']
+    bindings: ['alt+shift+o']
+```
+
 ## Install (Linux, test build)
 
 Download `KeybardOverlay-x86_64.AppImage` (or `KeybardOverlay-Linux-x86_64.tar.gz`), `README-LINUX.md` and `install-udev-rule.sh` with `60-svalboard.rules` from [Releases](https://github.com/svalboard/keybard/releases). Run `sudo ./install-udev-rule.sh` once and replug the board, then start the AppImage (or `./keybard-overlay` in the extracted folder). It brings its own Python and Qt. It is a test build: see `README-LINUX.md` for the known limits and what to check, and `--diagnose` for the report to send back.

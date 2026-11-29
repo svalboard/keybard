@@ -1,4 +1,5 @@
-"""Standard-library-only address and sender for the overlay control socket."""
+"""Standard-library-only address and sender for the overlay control socket (Linux) or pipe (Windows)."""
+import getpass
 import os
 from pathlib import Path
 import socket
@@ -11,9 +12,14 @@ SOCKET_DIRECTORY = 'keybard-overlay'
 SOCKET_NAME = 'control.sock'
 
 
+def control_pipe_name():
+    """Windows: the named pipe's name. Pipes share one namespace, so it carries the user name."""
+    return f'keybard-overlay-control-{getpass.getuser()}'
+
+
 def control_socket_path():
     if sys.platform != 'linux':
-        raise RuntimeError('The overlay toggle command is currently supported on Linux')
+        raise RuntimeError('The overlay toggle command is supported on Linux and Windows')
     runtime = os.environ.get('XDG_RUNTIME_DIR')
     if runtime:
         runtime_path = Path(runtime)
@@ -30,6 +36,10 @@ def control_socket_path():
 
 
 def send_toggle():
+    if sys.platform == 'win32':
+        with open(rf'\\.\pipe\{control_pipe_name()}', 'wb', buffering=0) as pipe:
+            pipe.write(b'toggle')
+        return
     path = control_socket_path()
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
         channel.sendto(b'toggle', str(path))

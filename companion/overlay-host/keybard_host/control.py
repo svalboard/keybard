@@ -1,4 +1,4 @@
-"""A private per-user socket for desktop shortcut commands."""
+"""A private per-user socket (Linux) or named pipe (Windows) for desktop shortcut commands."""
 import os
 from pathlib import Path
 import socket
@@ -7,7 +7,7 @@ import sys
 
 from PySide6.QtCore import QObject, QSocketNotifier
 
-from .control_socket import control_socket_path
+from .control_socket import control_pipe_name, control_socket_path
 
 
 class ControlServer(QObject):
@@ -19,8 +19,35 @@ class ControlServer(QObject):
         self._notifier = None
         self._path = None
         self._inode = None
+        self._server = None
         if sys.platform == 'linux':
             self._start()
+        elif sys.platform == 'win32':
+            self._start_windows()
+
+    def _start_windows(self):
+        from PySide6.QtNetwork import QLocalServer
+        self._server = QLocalServer(self)
+        # Only this user may connect, as the Linux socket's 0600.
+        self._server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+        self._server.newConnection.connect(self._accept)
+        if not self._server.listen(control_pipe_name()):
+            self.error = f'Could not enable the Windows toggle command: {self._server.errorString()}'
+            self.close()
+
+    def _accept(self):
+        while (connection := self._server.nextPendingConnection()) is not None:
+            connection.readyRead.connect(lambda c=connection: self._read(c))
+            connection.disconnected.connect(connection.deleteLater)
+            self._read(connection)  # the sender may have written and gone already
+
+    def _read(self, connection):
+        if connection.bytesAvailable() < len(b'toggle'):
+            return
+        if bytes(connection.read(64)) == b'toggle':
+            self.callback()
+        connection.abort()
+        connection.deleteLater()
 
     def _start(self):
         try:
@@ -60,6 +87,9 @@ class ControlServer(QObject):
             self.callback()
 
     def close(self):
+        if self._server is not None:
+            self._server.close()
+            self._server = None
         if self._notifier is not None:
             self._notifier.setEnabled(False)
             self._notifier.deleteLater()
