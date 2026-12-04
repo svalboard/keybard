@@ -4,6 +4,7 @@
 #   ./keybard-overlay              start (X11; on Wayland through XWayland)
 #   ./keybard-overlay --wayland    start as a native Wayland window instead
 #   ./keybard-overlay --diagnose   write a report to send back, then exit
+#   ./keybard-overlay --toggle     toggle a running overlay (for desktop shortcuts)
 #   ./keybard-overlay --install-desktop-entry   add Keybard Overlay to the app menu
 #   ./keybard-overlay --install-gnome-extension GNOME on Wayland: let App Layers see the app in front
 #   ./keybard-overlay --paranoid   paranoid mode (needs Chrome, Edge or Chromium)
@@ -12,6 +13,10 @@
 set -u
 HERE=${APPDIR:-$(dirname "$(readlink -f "$0")")}
 PY="$HERE/runtime/bin/python3"
+if [ "${1:-}" = "--toggle" ]; then
+  export PYTHONPATH="$HERE/app" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+  exec "$PY" "$HERE/toggle.py"
+fi
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/keybard-overlay"
 LOG="$STATE/overlay.log"
 mkdir -p "$STATE"
