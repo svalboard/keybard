@@ -51,6 +51,7 @@ from .browser import open_contained
 from .macos import float_window, hide_dock_icon, is_mac
 from . import backdrop, ontop
 from .log import log, set_file as set_log_file
+from .control import ControlServer
 
 
 class Bridge(QObject):
@@ -464,6 +465,9 @@ class Host(QObject):
         self.tray.setContextMenu(menu); info = build_info(); self.tray.setToolTip(build_label(info))
         self.tray.activated.connect(lambda reason: self.open_controls() if reason == QSystemTrayIcon.DoubleClick else None)
         self.tray.show()
+        self.control = ControlServer(self.toggle_overlay, self)
+        if self.control.error:
+            self.tray.showMessage('Keybard Overlay', self.control.error)
         # Firmware that reports Shift and Caps Lock (GET_INFO second feature byte,
         # bit 2) is used alone; older firmware falls back to the computer's state.
         self.modifier_reader = ModifierReader()
@@ -1071,6 +1075,9 @@ class Host(QObject):
             self.follow()
         self.publish_state()
 
+    def toggle_overlay(self):
+        self.command(dict(op='show', value=not self.state.visible))
+
     def track_pointing(self, board):
         """Read a board's pointing motion: often while the overlay draws it (the shown board, and
         keyless boards whose devices it may borrow), now and then otherwise, to see it's in use."""
@@ -1189,6 +1196,7 @@ class Host(QObject):
         self.publish_state()
 
     def shutdown(self):
+        self.control.close()
         self.modifier_timer.stop(); self.modifier_reader.close()
         self.layout_timer.stop(); self.layout_hook.close(); self.layout_reader.close()
         self.foreground_timer.stop(); self.foreground_hook.close(); self.site_watcher.close()
