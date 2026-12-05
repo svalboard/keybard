@@ -376,7 +376,7 @@ class Host(QObject):
     site_read = Signal()
     gnome_done = Signal(bool, str)
 
-    def __init__(self, app, assets, state, port, remote_origins=(), paranoid=False, page=None, log_app_rules=False, only_boards=None):
+    def __init__(self, app, assets, state, port, remote_origins=(), paranoid=False, page=None, log_app_rules=False, only_boards=None, no_tray=False):
         super().__init__()
         # Testing: the serial numbers of the only boards to use (--only-board); None: every board.
         self.only_boards = frozenset(only_boards) if only_boards else None
@@ -463,7 +463,7 @@ class Host(QObject):
         menu.addAction('Quit Keybard Overlay', app.quit)
         self.tray.setContextMenu(menu); info = build_info(); self.tray.setToolTip(build_label(info))
         self.tray.activated.connect(lambda reason: self.open_controls() if reason == QSystemTrayIcon.DoubleClick else None)
-        self.tray.show()
+        self.configure_tray(no_tray)
         # Firmware that reports Shift and Caps Lock (GET_INFO second feature byte,
         # bit 2) is used alone; older firmware falls back to the computer's state.
         self.modifier_reader = ModifierReader()
@@ -545,6 +545,14 @@ class Host(QObject):
             script = "window.dispatchEvent(new CustomEvent('keybard-host-state',{detail:" + encoded + "}))"
         self.last_publish = time.monotonic()
         self.surface.page().runJavaScript(script)
+
+    def configure_tray(self, no_tray):
+        if no_tray:
+            menu = self.controls.more.menu()
+            menu.addSeparator()
+            menu.addAction('Quit Keybard Overlay', self.app.quit)
+        else:
+            self.tray.show()
 
     def update_icon(self):
         light = taskbar_is_light()
@@ -1271,6 +1279,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, default=5178)
     parser.add_argument('--no-open', action='store_true')
+    parser.add_argument('--no-tray', action='store_true', help='run without a system tray icon')
     parser.add_argument('--assets', type=Path, default=Path(__file__).resolve().parent.parent / 'web')
     parser.add_argument('--settings', type=Path)
     parser.add_argument('--allow-origin', action='append', default=[], help='extra hosted Keybard origin allowed to use the host API (testing)')
@@ -1348,7 +1357,7 @@ def main():
     state = HostState(args.settings or folder / 'preferences.json')
     set_log_file(folder / 'overlay.log')
     log(f'Keybard Overlay started: {build_label(build_info())}')
-    host = Host(app, args.assets, state, args.port, args.allow_origin, args.paranoid, page, log_app_rules=args.log_app_rules, only_boards=args.only_board)
+    host = Host(app, args.assets, state, args.port, args.allow_origin, args.paranoid, page, log_app_rules=args.log_app_rules, only_boards=args.only_board, no_tray=args.no_tray)
     host.keybard_url = args.keybard_url
     if args.show_pointing: state.config['showPointing'] = True
     if args.demo_pointing or args.demo_velocity: host.start_demo_pointing(velocity=args.demo_velocity)
