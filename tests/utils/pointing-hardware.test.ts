@@ -4,7 +4,7 @@ import { findPointingProblems, firmwareFile, isPointingReportSettled, parsePoint
 // One half's block: [flags] [built_for] [detected] [id0] [id1]
 const LEFT = 0x03, RIGHT = 0x01, INIT_OK = 0x04;
 // built_for / detected codes
-const NONE = 0, PMW3360 = 1, PMW3389 = 2, NOTHING = 3, UNKNOWN = 4, AZOTEQ = 5, TRACKPOINT = 6;
+const NONE = 0, PMW3360 = 1, PMW3389 = 2, NOTHING = 3, UNKNOWN = 4, AZOTEQ = 5, TRACKPOINT = 6, PMW3610 = 7;
 const reply = (usb: number[], other: number[] = [0, 0, 0, 0, 0]) => new Uint8Array([0x2c, 1, ...usb, ...other, ...new Array(15).fill(0)]);
 
 describe('parsePointingHardware', () => {
@@ -20,6 +20,7 @@ describe('parsePointingHardware', () => {
         const halves = (block: number[]) => parsePointingHardware(reply(block))!.halves[0];
         expect(halves([LEFT | INIT_OK, AZOTEQ, AZOTEQ, 0, 40])).toMatchObject({ builtFor: 'azoteq', detected: 'azoteq' });
         expect(halves([LEFT | INIT_OK, TRACKPOINT, TRACKPOINT, 0, 0])).toMatchObject({ builtFor: 'trackpoint', detected: 'trackpoint' });
+        expect(halves([LEFT | INIT_OK | 0x08, PMW3610, PMW3610, 0x3e, 0xc1])).toMatchObject({ builtFor: 'pmw3610', detected: 'pmw3610', auto: true });
         expect(halves([LEFT, NONE, NOTHING, 0, 0])).toMatchObject({ builtFor: 'none', detected: 'none' });
         expect(halves([LEFT, NONE, 0, 0, 0])).toMatchObject({ builtFor: 'none', detected: null });
         expect(halves([LEFT, PMW3360, UNKNOWN, 0x12, 0x34])).toMatchObject({ detected: 'unknown' });
@@ -43,6 +44,8 @@ describe('firmwareFile', () => {
         expect(firmwareFile('azoteq', 'right')).toBe('svalboard_azoteq_right_sval_<release>.uf2');
         expect(firmwareFile('trackpoint', 'left')).toBe('svalboard_trackpoint_left_sval_<release>.uf2');
         expect(firmwareFile('none', 'right')).toBe('svalboard_right_sval_<release>.uf2');
+        // Only the plain builds drive a PMW3610.
+        expect(firmwareFile('pmw3610', 'left')).toBe('svalboard_left_sval_<release>.uf2');
     });
 });
 

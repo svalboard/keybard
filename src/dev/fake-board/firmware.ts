@@ -77,9 +77,10 @@ export const FLAG5_STATUS_REPORT = 0x02;
 export const FLAG5_LEADER_FALLBACK = 0x04;
 
 /** What a half's pointing slot holds (the 0x2C reply's detected module). */
-export type FakeModule = "pmw3389" | "azoteq" | "trackpoint" | "none";
+export type FakeModule = "pmw3389" | "pmw3610" | "azoteq" | "trackpoint" | "none";
 const MODULE_BLOCK: Record<FakeModule, { built: number; detected: number; id0: number; id1: number }> = {
     pmw3389: { built: 2, detected: 2, id0: 0x47, id1: 0xb8 },
+    pmw3610: { built: 7, detected: 7, id0: 0x3e, id1: 0xc1 },
     azoteq: { built: 5, detected: 5, id0: 0, id1: 40 },
     trackpoint: { built: 6, detected: 6, id0: 0, id1: 0 },
     none: { built: 0, detected: 3, id0: 0, id1: 0 },
@@ -1333,21 +1334,23 @@ export class FakeSvalFirmware {
                 if (page === 2 && this.padGestures && this.touchpad && this.multiFinger && length >= 2 + 56) { this.fingersReads++; this.fingersPage(data.subarray(2, length)); }
                 break;
             }
-            case 0x39: { // POINTING_SENSOR: SAMPLES of two PMW3389 trackballs (synthetic, deterministic per bin)
+            case 0x39: { // POINTING_SENSOR: SAMPLES of PMW3389 and PMW3610 trackballs (synthetic, deterministic per bin)
                 const op = data[2], hand = data[3] & 1, cursor = le16(data, 4);
                 if (length > 2) data.subarray(2, length).fill(0);
                 if (op !== 0 || length < 2 + 25) break;
                 // Only a half with a PMW trackball has a sensor to read; the other half answers "not present".
                 const handModule = hand ? this.modules.right : this.modules.left;
-                if (handModule !== "pmw3389") { data[2] = 1; data[3] = hand ? 0x10 : 0; break; }
+                if (handModule !== "pmw3389" && handModule !== "pmw3610") { data[2] = 1; data[3] = hand ? 0x10 : 0; break; }
+                // A PMW3610 answers format 2: SQUAL, shutter and motion only (no raw data, no lift bit).
+                const p3610 = handModule === "pmw3610";
                 const head = Math.floor(this.now() / 50) & 0xffff;
                 const behind = (head - cursor) & 0xffff;
                 const lost = behind > 256 || behind === 0 && cursor !== head;
                 const first = lost ? (head - 256) & 0xffff : cursor;
                 const avail = (head - first) & 0xffff;
                 const count = Math.min(2, avail);
-                data[2] = 1;
-                data[3] = 0x01 | 0x02 | (lost ? 0x04 : 0) | (avail > count ? 0x08 : 0) | (hand ? 0x10 : 0);
+                data[2] = p3610 ? 2 : 1;
+                data[3] = 0x01 | (p3610 ? 0 : 0x02) | (lost ? 0x04 : 0) | (avail > count ? 0x08 : 0) | (hand ? 0x10 : 0);
                 put16(data, 4, first);
                 data[6] = count;
                 put16(data, 7, head);
@@ -1363,6 +1366,15 @@ export class FakeSvalFirmware {
                     data[o + 5] = hand ? 12 : 6;
                     put16(data, o + 6, Math.round((hand ? 3200 : 4500) + 300 * w));
                     data[o + 8] = burst ? 40 + (q % 20) : 0;
+                    if (p3610) { // the Mule's ball at rest: SQUAL about 140, shutter about 20
+                        const sq = Math.round(140 + 4 * w - (burst ? 10 : 0));
+                        data[o] = sq;
+                        data[o + 1] = sq - 4 - (q % 3);
+                        data[o + 2] = sq + 3 + (q % 4);
+                        data[o + 3] = data[o + 4] = data[o + 5] = 0;
+                        put16(data, o + 6, Math.round(20 + 2 * w));
+                        data[o + 8] = burst ? 3 + (q % 6) : 0;
+                    }
                 }
                 break;
             }

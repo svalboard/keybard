@@ -52,6 +52,7 @@ export const POINTING_AZOTEQ_FRAGMENT_ID = DEFINITION.fragments?.pointing_touchp
 export const POINTING_FRAGMENT_BY_MODULE = {
     none: POINTING_NONE_FRAGMENT_ID,
     pmw3389: DEFINITION.fragments?.pointing_trackball_pmw3389?.id ?? 6,
+    pmw3610: DEFINITION.fragments?.pointing_trackball_pmw3610?.id ?? 10,
     azoteq: POINTING_AZOTEQ_FRAGMENT_ID,
     trackpoint: DEFINITION.fragments?.pointing_trackpoint?.id ?? 8,
 } as const;

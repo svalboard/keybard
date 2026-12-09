@@ -354,6 +354,15 @@ describe("other Sval commands", () => {
             const info = sval(fw, bootstrap(fw), 0x00);
             expect(info[20] & 0x40).toBe(0x40);
         });
+        it("reports a PMW3610 (code 7) and answers its sensor view in format 2", () => {
+            const fw = make({ modules: { left: "pmw3610", right: "pmw3389" }, now: () => 123456 });
+            expect(modulesOf(fw)).toEqual({ left: "pmw3610", right: "pmw3389" });
+            const id = bootstrap(fw);
+            const left = sval(fw, id, 0x39, [0, 0, 0, 0]);
+            const right = sval(fw, id, 0x39, [0, 1, 0, 0]);
+            expect([left[1], left[2] & 0x03]).toEqual([2, 0x01]);
+            expect([right[1], right[2] & 0x03]).toEqual([1, 0x03]);
+        });
         it("reports no module on either half by default", () => {
             expect(modulesOf(make({}))).toEqual({ left: "none", right: "none" });
         });

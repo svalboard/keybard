@@ -12,4 +12,4 @@ export type PointingSide = "left" | "right";
 export type PointingModuleKind = "none" | "pending" | "unknown" | "trackball" | "touchpad" | "trackpoint";
 
 /** The finer detail behind a kind, for tooltips only. */
-export type PointingSensor = "pmw3360" | "pmw3389" | "azoteq" | "trackpoint";
+export type PointingSensor = "pmw3360" | "pmw3389" | "pmw3610" | "azoteq" | "trackpoint";

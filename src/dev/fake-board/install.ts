@@ -26,6 +26,7 @@ function showBadge(choice: FakeBoardChoice, wipe: () => void) {
         : choice === "pointing-os" ? `${FAKE_BOARD_PRODUCT_NAME}, left trackball and right touchpad, driven by the computer`
         : choice === "two-balls" ? `${FAKE_BOARD_PRODUCT_NAME}, a trackball on each half`
         : choice === "ball-trackpoint" ? `${FAKE_BOARD_PRODUCT_NAME}, left trackball and right TrackPoint`
+        : choice === "ball-3610" ? `${FAKE_BOARD_PRODUCT_NAME}, left PMW3610 trackball and right PMW3389 trackball`
         : choice === "no-module" ? `${FAKE_BOARD_PRODUCT_NAME}, no pointing module`
         : choice === "touchpad-434" ? `${FAKE_BOARD_PRODUCT_NAME}, touchpads, v4.3.4 firmware`
         : choice === "altrepeat" ? `${FAKE_BOARD_PRODUCT_NAME}, one Alt-Repeat entry`
@@ -61,9 +62,10 @@ export function installFakeBoard(choice: FakeBoardChoice): HIDDevice {
     const pads = choice === "touchpad" || choice === "touchpad-gestures" || choice === "touchpad-434" || pointing;
     // "unread" is this firmware on a board that doesn't answer the QMK settings, two custom
     // values, and holds a tap dance with a term of 0.
-    const current = choice === "combo-names" || choice === "turbo6" || choice === "leader0" || choice === "unread" || choice === "legends" || choice === "altrepeat" || choice === "leader" || choice === "two-balls" || choice === "ball-trackpoint" || choice === "no-module" || pads;
+    const current = choice === "combo-names" || choice === "turbo6" || choice === "leader0" || choice === "unread" || choice === "legends" || choice === "altrepeat" || choice === "leader" || choice === "two-balls" || choice === "ball-trackpoint" || choice === "ball-3610" || choice === "no-module" || pads;
     const modules = choice === "two-balls" ? { left: "pmw3389", right: "pmw3389" } as const
-        : choice === "ball-trackpoint" ? { left: "pmw3389", right: "trackpoint" } as const : undefined;
+        : choice === "ball-trackpoint" ? { left: "pmw3389", right: "trackpoint" } as const
+        : choice === "ball-3610" ? { left: "pmw3610", right: "pmw3389" } as const : undefined;
     // The debug console command (0x3E) came after v4.3.4.
     const device = new FakeSvalboardDevice({ comboLabels: choice !== "old", typingPause: current, flickerLatch: current,
         debugConsole: current && choice !== "touchpad-434", statusReport: current && choice !== "touchpad-434", debounceSwitch: current,

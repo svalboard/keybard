@@ -13,17 +13,18 @@
 //   flags: bit 0 reported, bit 1 left half, bit 2 the module's driver started,
 //          bit 3 the build drives whichever module is attached,
 //          bit 5 the half has no side yet (one-image firmware): bit 1 means nothing
-//   built_for: 0 no pointing module, 1 PMW3360, 2 PMW3389, 5 Azoteq, 6 TrackPoint
+//   built_for: 0 no pointing module, 1 PMW3360, 2 PMW3389, 5 Azoteq, 6 TrackPoint,
+//              7 PMW3610 (auto builds only)
 //              (on a bit-3 build, the module it chose at startup; 0 when none answered)
 //   detected: 0 not checked yet, 1 PMW3360, 2 PMW3389, 3 no module answered,
-//             4 the trackball bus answered with another ID, 5 Azoteq, 6 TrackPoint
+//             4 the trackball bus answered with another ID, 5 Azoteq, 6 TrackPoint, 7 PMW3610
 //   ids: PMW Product_ID / Inverse_Product_ID, Azoteq product number, or PS/2 device ID
 // Documented in svalboard/qmk keyboards/svalboard/docs/protocol.md.
 
 /** GET_INFO second feature byte: the board answers POINTING_HARDWARE (0x2C). */
 export const SVIL_FLAG2_POINTING_HARDWARE = 0x02;
 
-export type TrackballSensor = "pmw3360" | "pmw3389";
+export type TrackballSensor = "pmw3360" | "pmw3389" | "pmw3610";
 export type PointingModule = TrackballSensor | "azoteq" | "trackpoint";
 export type Side = "left" | "right";
 
@@ -59,7 +60,7 @@ const FLAG_OS_TOUCHPAD = 0x10;
 const FLAG_NO_SIDE = 0x20;
 const BLOCK_SIZE = 5;
 
-const MODULES: Record<number, PointingModule> = { 1: "pmw3360", 2: "pmw3389", 5: "azoteq", 6: "trackpoint" };
+const MODULES: Record<number, PointingModule> = { 1: "pmw3360", 2: "pmw3389", 5: "azoteq", 6: "trackpoint", 7: "pmw3610" };
 
 function parseHalf(bytes: Uint8Array, offset: number, usb: boolean): PointingHalfReport | null {
     if (bytes.length < offset + BLOCK_SIZE) return null;
@@ -93,12 +94,13 @@ export function parsePointingHardware(reply: Uint8Array, cmd = 0x2c): PointingHa
 export const MODULE_NAMES: Record<PointingModule, string> = {
     pmw3360: "PMW3360 trackball",
     pmw3389: "PMW3389 trackball",
+    pmw3610: "PMW3610 trackball",
     azoteq: "Azoteq trackpad",
     trackpoint: "TrackPoint",
 };
 
 export const isTrackball = (module: PointingModule | "none"): module is TrackballSensor =>
-    module === "pmw3360" || module === "pmw3389";
+    module === "pmw3360" || module === "pmw3389" || module === "pmw3610";
 
 /**
  * The release asset for a half with this module (or none), as svalboard/qmk names them.
@@ -108,7 +110,8 @@ export const isTrackball = (module: PointingModule | "none"): module is Trackbal
  * svalboard_<side>_sval_<release>.uf2 for every module.
  */
 export function firmwareFile(module: PointingModule | "none", side: Side): string {
-    if (module === "none") return `svalboard_${side}_sval_<release>.uf2`;
+    // Only the plain builds drive a PMW3610; there is no image for it alone.
+    if (module === "none" || module === "pmw3610") return `svalboard_${side}_sval_<release>.uf2`;
     if (isTrackball(module)) return `svalboard_trackball_${module}_${side}_sval_<release>.uf2`;
     return `svalboard_${module}_${side}_sval_<release>.uf2`;
 }

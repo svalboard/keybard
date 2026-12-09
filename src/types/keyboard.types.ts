@@ -342,7 +342,7 @@ export interface FragmentDefinition {
 export interface FragmentWidget {
     kind: "pointing";
     module: "none" | "unknown" | "trackball" | "touchpad" | "trackpoint";
-    sensor?: "pmw3360" | "pmw3389" | "azoteq" | "trackpoint";
+    sensor?: "pmw3360" | "pmw3389" | "pmw3610" | "azoteq" | "trackpoint";
     w: number;                  // Size in key units
     h: number;
 }

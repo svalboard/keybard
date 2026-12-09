@@ -1,5 +1,5 @@
-// POINTING_SENSOR (Sval 0x39): how a PMW3360 or PMW3389 trackball sensor sees its
-// surface. Wire format: svalboard/qmk keyboards/svalboard/docs/protocol.md,
+// POINTING_SENSOR (Sval 0x39): how a PMW3360, PMW3389 or PMW3610 trackball sensor sees
+// its surface. Wire format: svalboard/qmk keyboards/svalboard/docs/protocol.md,
 // "Pointing sensor". Only the SAMPLES op is read here; the host keeps the history.
 
 /** GET_INFO byte 21 (feature_flags4) bit 3. */
@@ -13,6 +13,12 @@ export const SENSOR_BIN_MS = 50;
 export const SENSOR_MAX_BINS_PER_REPLY = 2;
 
 const REPLY_BYTES = 1 + 25;
+/** Format 1: a PMW3360 or PMW3389 (flags bit 1 picks). Format 2: a PMW3610, same layout. */
+const FORMAT_PMW33XX = 1;
+const FORMAT_PMW3610 = 2;
+
+export type SensorKind = "pmw3360" | "pmw3389" | "pmw3610";
+export const SENSOR_NAMES: Record<SensorKind, string> = { pmw3360: "PMW3360", pmw3389: "PMW3389", pmw3610: "PMW3610" };
 const BIN_BYTES = 9;
 
 export interface SensorBin {
@@ -35,6 +41,12 @@ export interface SensorSamples {
     /** A PMW sensor runs on that hand. */
     present: boolean;
     is3389: boolean;
+    sensor: SensorKind;
+    /**
+     * The sensor reports Raw_Data_Sum, raw max and min, and the lift bit. A PMW3610 (format 2)
+     * has none of them: those bin fields read 0 and mean nothing.
+     */
+    rawData: boolean;
     /** The cursor was older than the ring or ahead of it; the reply starts at the oldest bin. */
     lost: boolean;
     more: boolean;
@@ -52,7 +64,10 @@ export const seqDiff = (b: number, a: number): number => ((b - a + 0x8000) & 0xf
  * the reply is complete; a half without a sensor (format 0) is null too.
  */
 export function parseSensorSamples(reply: Uint8Array, cmd = 0x39): SensorSamples | null {
-    if (!reply || reply.length < REPLY_BYTES || reply[0] !== cmd || reply[1] !== 1) return null;
+    if (!reply || reply.length < REPLY_BYTES || reply[0] !== cmd) return null;
+    const format = reply[1];
+    if (format !== FORMAT_PMW33XX && format !== FORMAT_PMW3610) return null;
+    const pmw3610 = format === FORMAT_PMW3610;
     const p = 1;
     const flags = reply[p + 1];
     if (((flags >> 5) & 3) !== SENSOR_OP_SAMPLES) return null;
@@ -73,12 +88,14 @@ export function parseSensorSamples(reply: Uint8Array, cmd = 0x39): SensorSamples
             rawMin: reply[o + 5],
             shutter: reply[o + 6] | (reply[o + 7] << 8),
             moving: reply[o + 8] & 0x7f,
-            lifted: (reply[o + 8] & 0x80) !== 0,
+            lifted: !pmw3610 && (reply[o + 8] & 0x80) !== 0,
         });
     }
     return {
         present: (flags & 0x01) !== 0,
-        is3389: (flags & 0x02) !== 0,
+        is3389: !pmw3610 && (flags & 0x02) !== 0,
+        sensor: pmw3610 ? "pmw3610" : (flags & 0x02) !== 0 ? "pmw3389" : "pmw3360",
+        rawData: !pmw3610,
         lost: (flags & 0x04) !== 0,
         more: (flags & 0x08) !== 0,
         right: (flags & 0x10) !== 0,

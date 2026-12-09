@@ -93,7 +93,7 @@ export function scrollSpeedFromDpi(dpi: number, module: PointingModule | null): 
 // ---------------------------------------------------------------- pointer speed
 
 /** The highest DPI that does something on a module: the pad's resolution limit, each sensor's own, and the TrackPoint's software speed (4x). */
-export const MODULE_MAX_DPI: Record<PointingModule, number> = { azoteq: 1200, pmw3360: 12000, pmw3389: 16000, trackpoint: 3200 };
+export const MODULE_MAX_DPI: Record<PointingModule, number> = { azoteq: 1200, pmw3360: 12000, pmw3389: 16000, pmw3610: 3200, trackpoint: 3200 };
 
 /**
  * The highest DPI worth listing for a module, or null for no limit. A TrackPoint
@@ -127,6 +127,7 @@ export function effectiveDpiIndex(choices: DpiChoice[], stored: number | undefin
 export const MODULE_CARD_NAMES: Record<PointingModule, string> = {
     pmw3360: "Trackball, PMW3360",
     pmw3389: "Trackball, PMW3389",
+    pmw3610: "Trackball, PMW3610",
     azoteq: "Touchpad, Azoteq",
     trackpoint: "TrackPoint",
 };

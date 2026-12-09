@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useKeyboard } from "@/contexts/KeyboardContext";
 import { pointingMenuIndex, useMenuValues } from "@/hooks/useMenuValues";
 import type { CustomUIMenuItem } from "@/types/keyboard.types";
-import type { Side } from "@/utils/pointing-hardware";
+import { isTrackball, type Side } from "@/utils/pointing-hardware";
 import {
     AUTOMOUSE_DECAY_KEY, AUTOMOUSE_DECAY_MIN, AUTOMOUSE_ENABLE_KEY, AUTOMOUSE_NO_TIMEOUT_KEY, AUTOMOUSE_THRESHOLD_KEY, AUTOMOUSE_TIMEOUT_KEY, AXIS_LOCK_KEY,
     dpiChoices, effectiveDpiIndex, findMenuItem, formatScrollSpeed, HAND_KEYS, hasScrollSpeed, hasTrackpointSpeed, maxDpiFor,
@@ -34,6 +34,7 @@ const SIDE_NAME: Record<Side, string> = { left: "Left hand", right: "Right hand"
 const SCROLL_MODE_HINT: Record<string, string> = {
     pmw3360: "Rolling the ball scrolls instead of moving the pointer",
     pmw3389: "Rolling the ball scrolls instead of moving the pointer",
+    pmw3610: "Rolling the ball scrolls instead of moving the pointer",
     azoteq: "One finger scrolls instead of moving the pointer",
     trackpoint: "Pushing the stick scrolls instead of moving the pointer",
 };
@@ -212,7 +213,7 @@ function TunerButton({ hand }: { hand: HandModel }) {
             </Button>
         );
     }
-    if (hand.module === "pmw3360" || hand.module === "pmw3389") {
+    if (hand.module && isTrackball(hand.module)) {
         return <Button variant="outline" size="sm" className="self-start" onClick={openTrackballSensor} data-tuner="trackball">Trackball sensors</Button>;
     }
     return null;

@@ -5,7 +5,7 @@
 // and stops 1.5 s after the last.
 
 import { PARANOID, userIsLooking } from "@/lib/paranoid";
-import { seqDiff, type SensorBin, type SensorSamples } from "@/utils/pointing-sensor";
+import { seqDiff, type SensorBin, type SensorKind, type SensorSamples } from "@/utils/pointing-sensor";
 
 export const SENSOR_POLL_MS = 100;
 /** Delay after SENSOR_MAX_MISSES empty or failed reads in a row. */
@@ -23,6 +23,9 @@ export interface HandTrace {
     /** A PMW sensor runs on that hand. */
     present: boolean;
     is3389: boolean;
+    sensor: SensorKind;
+    /** The sensor reports raw data sum, raw max and min (not a PMW3610). */
+    rawData: boolean;
     /** The last reads failed or came back empty. */
     stale: boolean;
     bins: SensorBin[];
@@ -31,7 +34,7 @@ export interface HandTrace {
     resetSeq: number | null;
 }
 
-const emptyTrace = (): HandTrace => ({ seen: false, present: false, is3389: false, stale: false, bins: [], head: 0, resetSeq: null });
+const emptyTrace = (): HandTrace => ({ seen: false, present: false, is3389: false, sensor: "pmw3360", rawData: true, stale: false, bins: [], head: 0, resetSeq: null });
 
 export interface SensorDeps {
     /** One SAMPLES read for a hand (0 left, 1 right) from the cursor; null on a failed or empty read. */
@@ -133,6 +136,8 @@ export class PointingSensorService {
             t.seen = true;
             t.present = reply.present;
             t.is3389 = reply.is3389;
+            t.sensor = reply.sensor;
+            t.rawData = reply.rawData;
             t.head = reply.head;
             const cursor = this.cursors[hand];
             if (cursor === null || seqDiff(reply.head, cursor) < -1) {

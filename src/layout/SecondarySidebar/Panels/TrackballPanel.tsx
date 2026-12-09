@@ -5,7 +5,7 @@ import DescriptionBlock from "@/layout/SecondarySidebar/components/DescriptionBl
 import { cn } from "@/lib/utils";
 import { keyboardService } from "@/services/keyboard.service";
 import { PointingSensorService, type HandTrace } from "@/services/pointing-sensor.service";
-import { SENSOR_BIN_MS, seqDiff, squalStats, type SensorBin } from "@/utils/pointing-sensor";
+import { SENSOR_BIN_MS, SENSOR_NAMES, seqDiff, squalStats, type SensorBin } from "@/utils/pointing-sensor";
 
 const WINDOWS_S = [2, 10, 60] as const;
 type Hand = 0 | 1;
@@ -104,7 +104,7 @@ function SensorChart({ title, unit, testId, seconds, traces, lines, band, minTop
 const sensorName = (t: HandTrace): string => {
     if (!t.seen) return t.stale ? "no trackball data" : "reading...";
     if (!t.present) return "no trackball sensor";
-    return t.is3389 ? "PMW3389" : "PMW3360";
+    return SENSOR_NAMES[t.sensor];
 };
 
 /**
@@ -149,6 +149,9 @@ const TrackballPanel = () => {
     const traces = HANDS.map((h) => service.trace(h));
     const stats = traces.map((t) => squalStats(windowBins(t, seconds), t.resetSeq));
     const anyBins = traces.some((t) => t.bins.length > 0);
+    // A PMW3610 has no raw data sum, max or min: its hand is left out of those charts.
+    const rawHands = HANDS.filter((h) => !traces[h].seen || !traces[h].present || traces[h].rawData);
+    const noRaw = HANDS.filter((h) => traces[h].seen && traces[h].present && !traces[h].rawData);
 
     return (
         <section className="h-full flex flex-col pt-2 overflow-y-auto" data-testid="trackball-panel">
@@ -210,13 +213,20 @@ const TrackballPanel = () => {
                     <div className="grid gap-3 grid-cols-1 sm:grid-cols-2">
                         <SensorChart title="Shutter" unit="sensor units" testId="chart-shutter" seconds={seconds} traces={traces} minTop={10}
                             lines={HANDS.map((h) => ({ hand: h, pick: (b: SensorBin) => b.shutter }))} />
-                        <SensorChart title="Raw data sum" testId="chart-rawsum" seconds={seconds} traces={traces} minTop={10}
-                            lines={HANDS.map((h) => ({ hand: h, pick: (b: SensorBin) => b.rawSum }))} />
-                        <SensorChart title="Raw max / min (dashed)" testId="chart-rawminmax" seconds={seconds} traces={traces} minTop={10}
-                            lines={[...HANDS.map((h) => ({ hand: h, pick: (b: SensorBin) => b.rawMax })), ...HANDS.map((h) => ({ hand: h, pick: (b: SensorBin) => b.rawMin, dashed: true }))]} />
+                        {rawHands.length > 0 && <>
+                            <SensorChart title="Raw data sum" testId="chart-rawsum" seconds={seconds} traces={traces} minTop={10}
+                                lines={rawHands.map((h) => ({ hand: h, pick: (b: SensorBin) => b.rawSum }))} />
+                            <SensorChart title="Raw max / min (dashed)" testId="chart-rawminmax" seconds={seconds} traces={traces} minTop={10}
+                                lines={[...rawHands.map((h) => ({ hand: h, pick: (b: SensorBin) => b.rawMax })), ...rawHands.map((h) => ({ hand: h, pick: (b: SensorBin) => b.rawMin, dashed: true }))]} />
+                        </>}
                         <SensorChart title="Reads with motion" unit="per 50 ms" testId="chart-motion" seconds={seconds} traces={traces} minTop={10}
                             lines={HANDS.map((h) => ({ hand: h, pick: (b: SensorBin) => b.moving }))} />
                     </div>
+                    {noRaw.length > 0 && (
+                        <p className="text-[11px] text-muted-foreground" data-testid="no-raw-data">
+                            {noRaw.map((h) => HAND_NAMES[h]).join(" and ")}: the PMW3610 doesn't report raw data or lift.
+                        </p>
+                    )}
                 </div>
                 {!anyBins && <p className="text-xs text-muted-foreground" data-testid="trackball-waiting">Waiting for the keyboard's first samples. A half without a trackball sensor stays empty.</p>}
             </div>

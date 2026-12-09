@@ -4,7 +4,10 @@ Svalboard with a trackball on each half (?fakeBoard=two-balls), which answers PO
 samples. Opens the panel by its deep link (?panel=trackball), checks that both
 hands fill in SQUAL numbers and the charts draw, that the window buttons and
 Reset min/max work, and saves light and dark screenshots when
-TRACKBALL_SHOTS names a folder. Run: python tests/e2e/trackball_characterize_e2e.py
+TRACKBALL_SHOTS names a folder. Then ?fakeBoard=ball-3610 (a PMW3610 on the left,
+format 2: SQUAL and shutter, no raw data): the left card names the PMW3610, its
+SQUAL fills in, and the raw charts show only the right hand's PMW3389.
+Run: python tests/e2e/trackball_characterize_e2e.py
 """
 import os
 import sys
@@ -54,11 +57,38 @@ def run(url: str, scheme: str) -> list:
     return errors
 
 
+def run_3610(url: str, scheme: str) -> list:
+    errors = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme=scheme, reduced_motion="reduce")
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(f"{url}?comboEditor=panel&theme={scheme}&fakeBoard=ball-3610&panel=trackball")
+        wait_connected(page)
+        panel = page.get_by_test_id("trackball-panel")
+        expect(panel).to_be_visible(timeout=15000)
+        expect(page.get_by_test_id("sensor-0")).to_contain_text("PMW3610", timeout=15000)
+        expect(page.get_by_test_id("sensor-1")).to_contain_text("PMW3389")
+        page.wait_for_timeout(3000)
+        squal = page.get_by_test_id("squal-live-0").inner_text().strip()
+        assert squal.isdigit() and 120 <= int(squal) <= 160, squal
+        for chart in ("squal", "shutter", "motion"):
+            assert page.get_by_test_id(f"chart-{chart}").locator("polyline").count() >= 2, chart
+        assert page.get_by_test_id("chart-rawsum").locator("polyline").count() == 1, "raw sum: right hand only"
+        expect(page.get_by_test_id("no-raw-data")).to_contain_text("Left")
+        if SHOTS:
+            os.makedirs(SHOTS, exist_ok=True)
+            panel.screenshot(path=os.path.join(SHOTS, f"trackball-3610-panel-{scheme}.png"))
+        browser.close()
+    return errors
+
+
 if __name__ == "__main__":
     bad = []
     with app_url() as url:
         for scheme in ("light", "dark"):
-            errs = run(url, scheme)
+            errs = run(url, scheme) + run_3610(url, scheme)
             print(scheme, "ok" if not errs else errs)
             bad += errs
     sys.exit(1 if bad else 0)

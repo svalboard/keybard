@@ -19,6 +19,17 @@ describe("parseSensorSamples", () => {
         expect(r.bins[0]).toMatchObject({ seq: 0xfffe, squalMean: 20, squalMin: 15, squalMax: 25, rawSum: 27, rawMax: 95, rawMin: 31, shutter: 0x1194, moving: 5, lifted: true });
         expect(r.bins[1].seq).toBe(0xffff);
     });
+    it("names the sensor: PMW3360, PMW3389, and a PMW3610 by format 2 without raw data or lift", () => {
+        expect(parseSensorSamples(reply(0, [], 0, 0x01))).toMatchObject({ sensor: "pmw3360", is3389: false, rawData: true });
+        expect(parseSensorSamples(reply(0, [], 0, 0x03))).toMatchObject({ sensor: "pmw3389", is3389: true, rawData: true });
+        const r3610 = reply(5, [[138, 133, 142, 0, 0, 0, 20, 0, 0x83]], 6, 0x01);
+        r3610[1] = 2;
+        const r = parseSensorSamples(r3610)!;
+        expect(r).toMatchObject({ present: true, sensor: "pmw3610", is3389: false, rawData: false, head: 6 });
+        expect(r.bins[0]).toMatchObject({ squalMean: 138, squalMin: 133, squalMax: 142, shutter: 20, moving: 3, lifted: false });
+        const unknown = reply(0, [], 0); unknown[1] = 3; // a later format this Keybard doesn't know
+        expect(parseSensorSamples(unknown)).toBeNull();
+    });
     it("is null for no data, a wrong echo or a short reply", () => {
         const none = reply(0, [], 0); none[1] = 0;
         expect(parseSensorSamples(none)).toBeNull();
