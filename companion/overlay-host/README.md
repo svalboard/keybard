@@ -58,6 +58,14 @@ Paranoid mode is a separate way to run Keybard Overlay, for people who want Keyb
 
 Linux: copy the web build to `companion/overlay-host/web`, then run `bash companion/overlay-host/start-linux.sh`. To build the self-contained Linux test package (an AppImage and a `.tar.gz` with their own Python and Qt), see `packaging/linux/build.sh`; the tester's instructions are `packaging/linux/README-LINUX.md`. On Wayland, placement, stacking and click-through depend on the compositor.
 
+The host exposes a per-user toggle command while it is running. For Sway, add this to `~/.config/sway/config`. Use the path to `keybard-overlay` in the extracted package, or the AppImage itself:
+
+```text
+bindsym --release Ctrl+Shift+F12 exec --no-startup-id "/path/to/KeybardOverlay/keybard-overlay" --toggle
+```
+
+For a source checkout, use `python3 /path/to/keybard/companion/overlay-host/toggle.py` instead. Reload Sway's configuration after adding the binding. Either command can be assigned in another Linux desktop's global-shortcut settings. Remove the Sway binding with `unbindsym --release Ctrl+Shift+F12`; Keybard Overlay itself never edits the compositor config.
+
 macOS: see [macOS](#macos) below.
 
 ### Linux setup
