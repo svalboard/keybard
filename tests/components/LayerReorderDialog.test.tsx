@@ -67,7 +67,7 @@ describe('layer reorder confirmation', () => {
         expect(await screen.findByText('Move Nav to layer 2')).toBeTruthy();
         expect(screen.getByText('Nav: layer 1 → 2')).toBeTruthy();
         expect(screen.getByText('Sym: layer 2 → 1')).toBeTruthy();
-        expect(screen.getByText(/Updates 2 layer keys/)).toBeTruthy();
+        expect(screen.getByText(/Also updates 2 layer keys/)).toBeTruthy();
         expect(screen.getByText(/Base \(layer 0\) stays the default/)).toBeTruthy();
         expect(screen.queryByRole('combobox')).toBeNull();
 
