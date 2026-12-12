@@ -1,6 +1,7 @@
 """The Reload button beside collapse, and what keeps the overlay from vanishing for good."""
 import os
 import unittest
+from local_page import start_page_server
 from types import SimpleNamespace
 from unittest import mock
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -20,9 +21,10 @@ class ReloadButtonTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+        cls.port = start_page_server(cls)
 
     def setUp(self):
-        self.surface = Surface(5178)
+        self.surface = Surface(self.port)
         self.reloads = []
         self.controls = OverlayControls(self.surface, lambda: None, reload=lambda: self.reloads.append(1))
 
@@ -81,9 +83,10 @@ class RecoveryTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+        cls.port = start_page_server(cls)
 
     def test_a_crashed_renderer_is_loaded_again_and_logged(self):
-        surface = Surface(5178)
+        surface = Surface(self.port)
         try:
             Status = QWebEnginePage.RenderProcessTerminationStatus
             with mock.patch('keybard_host.__main__.log') as log, mock.patch('keybard_host.__main__.QTimer.singleShot') as later:

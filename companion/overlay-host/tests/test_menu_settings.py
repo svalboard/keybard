@@ -1,6 +1,7 @@
 """The overlay's settings live in the Host's menus: presets, highlight choices, and the menu wiring."""
 import os
 import unittest
+from local_page import start_page_server
 from keybard_host.state import DEFAULTS, EFFECTS, PRESETS, validate_config
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -33,9 +34,10 @@ class MenuWiringTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+        cls.port = start_page_server(cls)
 
     def test_settings_go_between_open_keybard_and_the_toggles(self):
-        surface = Surface(5178)
+        surface = Surface(self.port)
         board = QMenu('Board')
         controls = OverlayControls(surface, lambda: None, add_settings=lambda menu: menu.addMenu(board))
         try:

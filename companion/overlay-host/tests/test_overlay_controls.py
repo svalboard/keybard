@@ -1,6 +1,7 @@
 """Native window input boundaries and overlay control actions."""
 import os
 import unittest
+from local_page import start_page_server
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 try:
     from PySide6.QtCore import Qt, QPoint, QPointF
@@ -16,9 +17,10 @@ class OverlayControlsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+        cls.port = start_page_server(cls)
 
     def setUp(self):
-        self.surface = Surface(5178)
+        self.surface = Surface(self.port)
         self.calls = []
         self.controls = OverlayControls(self.surface, lambda: self.calls.append('open'))
 

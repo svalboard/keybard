@@ -322,6 +322,17 @@ describe('FragmentService', () => {
             expect(mockUsb.sendSvil).not.toHaveBeenCalled();
         });
 
+        it('returns false without writing when the board has no instances', async () => {
+            const kbinfo = createKbinfoWithFragments();
+            kbinfo.fragmentState!.selectionsRead = true;
+            kbinfo.composition = { ...kbinfo.composition!, instances: [] };
+
+            const result = await service.setSelection(kbinfo, 0, 1);
+
+            expect(result).toBe(false);
+            expect(mockUsb.sendSvil).not.toHaveBeenCalled();
+        });
+
         it('handles USB error', async () => {
             const kbinfo = createKbinfoWithFragments();
             kbinfo.fragmentState!.selectionsRead = true;

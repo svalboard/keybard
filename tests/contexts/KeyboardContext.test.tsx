@@ -97,6 +97,28 @@ describe('KeyboardContext - File Loading', () => {
     expect(fileService.loadFile).toHaveBeenCalledWith(mockFile);
   });
 
+  it('loadFromFile on a connected board leaves it disconnected', async () => {
+    vi.mocked(usbInstance.openDevice).mockResolvedValue(true);
+    vi.mocked(usbInstance.getDeviceName).mockReturnValue('Svalboard');
+    vi.mocked(keyboardService.init).mockResolvedValue(undefined);
+    vi.mocked(keyboardService.load).mockResolvedValue({ rows: 5, cols: 12, kbid: 'device' });
+    vi.mocked(fileService.loadFile).mockResolvedValue({ rows: 6, cols: 14, kbid: 'file' });
+    const { result } = renderHook(() => useKeyboard(), { wrapper });
+    await act(async () => { await result.current.connect(); });
+    expect(result.current.isConnected).toBe(true);
+
+    await act(async () => {
+      await result.current.loadFromFile(new File(['{}'], 'test.kbi', { type: 'application/json' }));
+    });
+
+    expect(result.current.isConnected).toBe(false);
+    // The board is no longer the target: nothing reads it again.
+    vi.mocked(keyboardService.load).mockClear();
+    await expect(act(async () => { await result.current.loadKeyboard(); })).rejects.toThrow('USB device not connected');
+    expect(keyboardService.load).not.toHaveBeenCalled();
+    expect(result.current.keyboard?.kbid).toBe('file');
+  });
+
   it('loadFromFile throws error for invalid file', async () => {
     vi.mocked(fileService.loadFile).mockRejectedValue(new Error('Invalid file'));
 

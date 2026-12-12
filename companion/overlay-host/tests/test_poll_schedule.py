@@ -303,6 +303,36 @@ class ReadLoopTests(unittest.TestCase):
         self.assertTrue(any(s.startswith('Disconnected') for s in statuses))
         self.assertEqual(len(FakeReader.instances), 2)                     # connected again
 
+    def test_a_board_reconnecting_with_new_firmware_is_read_again_not_stopped(self):
+        # Same serial, new definition UID after the reconnect: new firmware on the same board.
+        self.worker = worker_module.DeviceWorker(dict(serial_number='sval:TEST', path=b'p'), expected_uid=1)
+        self.worker.set_press_tracking(False)
+        statuses, profiles, uids = [], [], []
+        self.worker.status.connect(statuses.append)
+        self.worker.profile.connect(profiles.append)
+        fail = []
+        original_snapshot, original_profile = FakeReader.layer_snapshot, FakeReader.read_profile
+
+        def info(reader):
+            return 3, 1 if reader is FakeReader.instances[0] else 2
+
+        def read_profile(reader, uid, progress=None, reuse_definition=False):
+            uids.append(uid); return original_profile(reader, uid, progress, reuse_definition)
+
+        def layer_snapshot(reader):
+            if fail and reader is FakeReader.instances[0]:
+                fail.clear()
+                raise worker_module.ProtocolError('Svalboard response timed out')
+            return original_snapshot(reader)
+        with mock.patch.multiple(FakeReader, info=info, read_profile=read_profile, layer_snapshot=layer_snapshot):
+            self.run_loop(8.0, [(3.0, lambda: fail.append(True))])
+        self.assertEqual(len(FakeReader.instances), 2)                     # connected again
+        self.assertEqual(uids, [1, 2])                                     # the new layout is read
+        self.assertEqual(len(profiles), 2)
+        self.assertEqual(self.worker.expected_uid, 2)
+        self.assertFalse(any(s.startswith('Stopped') for s in statuses))
+        self.assertTrue(statuses[-1].startswith('Connected'))
+
     def test_an_unchanged_state_reaches_the_host_only_every_resend_interval(self):
         # The overlay on screen reads about 60 times a second; the Host needs a still state
         # only often enough not to blank the board (0.6 s) or drop held keys (0.5 s).
