@@ -57,6 +57,8 @@ cd KeybardOverlay
 
 The Svalboard icon appears in the system tray, and Keybard opens in your browser at its Overlay dialog. Click **Connect** there. If the browser asks whether the site may access apps on this device, allow it.
 
+To run without a tray icon, add `--no-tray` to the command. Quit from the overlay's **⋯** menu or with Ctrl+C in the terminal.
+
 To put Keybard Overlay in your app menu, run it once with `--install-desktop-entry`.
 
 ### X11 and Wayland
