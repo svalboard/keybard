@@ -80,9 +80,9 @@ done < "$HERE/fallback-libs.txt"
 echo "== Launcher and files for the tester"
 install -m 0755 "$HERE/keybard-overlay" "$APP/keybard-overlay"
 install -m 0755 "$HERE/install-udev-rule.sh" "$APP/install-udev-rule.sh"
-cp "$HERE/60-svalboard.rules" "$HERE/README-LINUX.md" "$HERE/keybard-overlay.desktop" "$APP/"
+cp "$HOST/toggle.py" "$HERE/60-svalboard.rules" "$HERE/README-LINUX.md" "$HERE/keybard-overlay.desktop" "$APP/"
 # A Windows checkout may have CRLF line endings; the tester's files must have LF.
-sed -i 's/\r$//' "$APP/keybard-overlay" "$APP/install-udev-rule.sh" \
+sed -i 's/\r$//' "$APP/keybard-overlay" "$APP/toggle.py" "$APP/install-udev-rule.sh" \
   "$APP/60-svalboard.rules" "$APP/README-LINUX.md" "$APP/keybard-overlay.desktop"
 cp "$HOST/keybard_host/assets/svalboard.png" "$APP/keybard-overlay.png"
 echo "$VERSION $COMMIT" > "$APP/VERSION"
