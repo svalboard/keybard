@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import KeyboardViewInstance from "../../src/layout/KeyboardViewInstance";
 import { getLayerScenePose } from "../../src/layout/layer-scene";
@@ -120,9 +120,13 @@ describe("dragging a layer tab between two others", () => {
         fireEvent.click(items.find((item) => item.textContent === "Make Default Layer")!);
         expect(makeDefault).toHaveBeenCalled();
 
+        cleanup();
         reorder.canSetDefault = false;
         renderTabs();
-        expect(screen.getAllByText("Make Default Layer (needs newer firmware)").length).toBeGreaterThan(0);
+        const blocked = screen.getAllByRole("menuitem").filter((item) => item.textContent === "Make Default Layer");
+        expect(blocked.length).toBeGreaterThan(0);
+        expect(blocked.every((item) => item.getAttribute("aria-disabled") === "true")).toBe(true);
+        expect(screen.queryByText(/firmware/)).toBeNull();
     });
 
     it("does nothing when dropped where no gap is open", async () => {

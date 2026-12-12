@@ -498,7 +498,7 @@ const KeyboardViewInstance: FC<KeyboardViewInstanceProps> = ({
                             disabled={isDefault || !reorder.canSetDefault}
                             onSelect={() => { void reorder.makeDefault(i); }}
                         >
-                            {isDefault ? "Default Layer" : reorder.canSetDefault ? "Make Default Layer" : "Make Default Layer (needs newer firmware)"}
+                            {isDefault ? "Default Layer" : "Make Default Layer"}
                         </ContextMenuItem>
                     )}
                     <ContextMenuSeparator />
