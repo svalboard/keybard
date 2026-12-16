@@ -7,6 +7,7 @@
 import { KEYMAP } from '@/constants/keygen';
 import { KEYCODE_NUMBERINGS, activeKeycodeVersion } from '@/constants/keycode-numbering';
 import { keyService } from '@/services/key.service';
+import { QK_USER } from '@/constants/qk-user';
 import type { KeyboardInfo } from '@/types/keyboard.types';
 
 /** Where a keycode family keeps its layer number, inside the range QMK names for it. */
@@ -83,6 +84,9 @@ export interface LayerReorderCounts {
     altRepeatKeys: number;
     leaders: number;
     macros: number;
+    appRules: number;
+    /** 1 when the Auto Mouse layer mask changes. */
+    autoMouseLayers: number;
 }
 
 export interface LayerReorderPlan {
@@ -105,7 +109,7 @@ export function planLayerReorder(kb: KeyboardInfo, order: number[], options: Lay
     const name = options.layerName ?? ((layer: number) => `Layer ${layer}`);
     const errors: string[] = [];
     const warnings: string[] = [];
-    const counts: LayerReorderCounts = { layerKeys: 0, combos: 0, tapdances: 0, keyOverrides: 0, altRepeatKeys: 0, leaders: 0, macros: 0 };
+    const counts: LayerReorderCounts = { layerKeys: 0, combos: 0, tapdances: 0, keyOverrides: 0, altRepeatKeys: 0, leaders: 0, macros: 0, appRules: 0, autoMouseLayers: 0 };
 
     if (order.length !== count || [...order].sort((a, b) => a - b).some((layer, index) => layer !== index)) {
         return { keyboard: kb, order, counts, errors: [`The new order must list each of the ${count} layers once.`], warnings };
@@ -163,6 +167,37 @@ export function planLayerReorder(kb: KeyboardInfo, order: number[], options: Lay
         ...macro,
         actions: macro.actions.map(([type, value]) => ['tap', 'down', 'up'].includes(type) && typeof value === 'string' ? [type, remapName(value)] : [type, value]),
     }));
+
+    // App rules and the Auto Mouse layer mask name layers by number, in 16-bit masks.
+    const maskLayers = (mask: number) => Array.from({ length: SETTING_MASK_LAYERS }, (_, layer) => layer).filter(layer => (mask >>> layer) & 1);
+    // One line per blocked layer, naming the first setting that blocks it.
+    const blocked = new Set<number>();
+    const reachable = (layers: number[], what: string, max = SETTING_MASK_LAYERS - 1) => {
+        for (const layer of layers) {
+            if (layer >= count || newOf[layer] <= max || blocked.has(layer)) continue;
+            blocked.add(layer);
+            overflow.add(`${what} can't use layer ${newOf[layer]}, so ${name(layer)} can't move there.`);
+        }
+    };
+    const moveLayer = (layer: number | null): number | null =>
+        layer !== null && Number.isInteger(layer) && layer >= 0 && layer < count ? newOf[layer] : layer;
+    const moveMask = (mask: number) => permuteLayerMask(mask, order) & SETTING_MASK;
+    if (kb.app_rules) {
+        for (const rule of kb.app_rules) {
+            reachable([rule.defaultLayer, rule.frontLayer].filter((layer): layer is number => layer !== null), 'App rules');
+            reachable([...maskLayers(rule.onMask), ...maskLayers(rule.offMask)], 'App rules', appMaskMax(count));
+        }
+        next.app_rules = tally(next.app_rules, 'appRules', rule => ({
+            ...rule, defaultLayer: moveLayer(rule.defaultLayer), frontLayer: moveLayer(rule.frontLayer), onMask: moveMask(rule.onMask), offMask: moveMask(rule.offMask),
+        }));
+    }
+    const mouseEntry = kb.custom_values?.find(entry => entry.key === AUTOMOUSE_MASK_KEY);
+    if (mouseEntry) {
+        const mask = maskFromData(mouseEntry.data);
+        reachable(maskLayers(mask), 'Auto Mouse');
+        // Written after the layer colors below, which rebuild custom_values.
+        if (moveMask(mask) !== mask) counts.autoMouseLayers = 1;
+    }
     errors.push(...overflow);
 
     // Per-layer data.
@@ -186,11 +221,21 @@ export function planLayerReorder(kb: KeyboardInfo, order: number[], options: Lay
         }
     }
     next.custom_values = permuteLayerColorValues(kb, next, order);
+    if (counts.autoMouseLayers) {
+        const moved = moveMask(maskFromData(mouseEntry!.data));
+        next.custom_values = next.custom_values?.map(entry => entry.key === AUTOMOUSE_MASK_KEY ? { ...entry, data: maskToData(moved, entry.data) } : entry);
+    }
 
     // QMK's tri-layer keys turn on layers 1–3 by number.
     const triLayer = ['QK_TRI_LAYER_LOWER', 'QK_TRI_LAYER_UPPER'].map(key => KEYMAP[key]?.code).filter(code => code !== undefined);
-    if ([1, 2, 3].some(layer => newOf[layer] !== layer) && kb.keymap?.some(layer => layer.some(code => triLayer.includes(code)))) {
-        warnings.push('Tri-layer keys (TL_LOWR, TL_UPPR) always use layers 1, 2 and 3, and this changes which layers those are.');
+    const codes = new Set(allKeycodes(kb));
+    if ([1, 2, 3].some(layer => layer < count && newOf[layer] !== layer) && triLayer.some(code => codes.has(code))) {
+        warnings.push("Your tri-layer keys always use layers 1–3, so they'll reach different layers.");
+    }
+    // Svalboard's layer toggle keys turn on layers 2–7 by number.
+    const toggles = SV_LAYER_TOGGLES.flatMap(key => customKeycodeCodes(kb, key));
+    if ([2, 3, 4, 5, 6, 7].some(layer => layer < count && newOf[layer] !== layer) && toggles.some(code => codes.has(code))) {
+        warnings.push("Your layer toggle keys always use layers 2–7, so they'll reach different layers.");
     }
 
     return { keyboard: next, order, counts, errors, warnings };
@@ -204,6 +249,53 @@ export function permuteLayers(kb: KeyboardInfo, order: number[], options: LayerR
 }
 
 const LAYER_COLOR_KEY = /^id_layer(\d+)_color$/;
+
+/** App rule masks, their layer fields and the Auto Mouse layer mask hold layers 0–15. */
+const SETTING_MASK_LAYERS = 16;
+const SETTING_MASK = 0xFFFF;
+const AUTOMOUSE_MASK_KEY = 'id_automouse_layer_mask';
+
+/** A custom value's bytes are little-endian; older files keep the whole value as one number. */
+function maskFromData(data: number[]): number {
+    if (data.length === 1) return (data[0] >>> 0) & SETTING_MASK;
+    return ((data[0] ?? 0) | ((data[1] ?? 0) << 8)) & SETTING_MASK;
+}
+
+function maskToData(mask: number, like: number[]): number[] {
+    if (like.length === 1) return [mask];
+    return [mask & 0xFF, (mask >> 8) & 0xFF, ...like.slice(2)];
+}
+
+/**
+ * App rule layer lists never hold layer 15, the auto-mouse layer of a 16-layer board: the board
+ * ignores that bit. On bigger boards another layer could move there, and would drop out.
+ */
+const appMaskMax = (count: number) => count > SETTING_MASK_LAYERS ? SETTING_MASK_LAYERS - 2 : SETTING_MASK_LAYERS - 1;
+
+/** Layers named by app rules and the Auto Mouse layer mask, each with the highest number it may move to. */
+function settingLayers(kb: KeyboardInfo, count: number): Map<number, number> {
+    const layers = new Map<number, number>();
+    const add = (layer: number, max: number) => layers.set(layer, Math.min(layers.get(layer) ?? Infinity, max));
+    const addMask = (mask: number, max: number) => { for (let layer = 0; layer < SETTING_MASK_LAYERS; layer++) if ((mask >>> layer) & 1) add(layer, max); };
+    for (const rule of kb.app_rules ?? []) {
+        for (const layer of [rule.defaultLayer, rule.frontLayer]) if (layer !== null && Number.isInteger(layer) && layer >= 0) add(layer, SETTING_MASK_LAYERS - 1);
+        addMask(rule.onMask, appMaskMax(count));
+        addMask(rule.offMask, appMaskMax(count));
+    }
+    const mouse = kb.custom_values?.find(entry => entry.key === AUTOMOUSE_MASK_KEY);
+    if (mouse) addMask(maskFromData(mouse.data), SETTING_MASK_LAYERS - 1);
+    return layers;
+}
+
+/** Svalboard keys that turn on fixed layers. */
+const SV_LAYER_TOGGLES = ['SV_TOGGLE_23_67', 'SV_TOGGLE_45_67'];
+
+/** The keycodes a board-defined key can have: its legacy USERnn code and its QK_USER code. */
+function customKeycodeCodes(kb: KeyboardInfo, keyName: string): number[] {
+    const index = kb.custom_keycodes?.findIndex(custom => custom.name === keyName) ?? -1;
+    if (index < 0) return [];
+    return [KEYMAP['USER00']?.code, QK_USER].filter((first): first is number => first !== undefined).map(first => first + index);
+}
 
 /** Layer LED colours move with their layer. Their custom values follow layer_colors when it's present. */
 function permuteLayerColorValues(kb: KeyboardInfo, next: KeyboardInfo, order: number[]): KeyboardInfo['custom_values'] {
@@ -258,14 +350,23 @@ export function defaultLayerCandidates(kb: KeyboardInfo): number[] {
     return [...found].sort((a, b) => a - b);
 }
 
+/** "a", "a and b", "a, b and c". */
+function joinList(items: string[]): string {
+    return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
 /** Lines for the confirmation: which layers change number, and what else gets rewritten. */
 export function describeLayerReorder(plan: LayerReorderPlan, name: (layer: number) => string): string[] {
     const lines = plan.order.flatMap((oldLayer, newLayer) => oldLayer === newLayer ? [] : [`${name(oldLayer)}: layer ${oldLayer} → ${newLayer}`]);
     const parts = ([
         ['layerKeys', 'layer key'], ['combos', 'combo'], ['tapdances', 'tap dance'], ['keyOverrides', 'key override'],
         ['altRepeatKeys', 'alt-repeat key'], ['leaders', 'leader sequence'], ['macros', 'macro'],
+        ['appRules', 'app rule'],
     ] as const).flatMap(([key, label]) => plan.counts[key] ? [`${plan.counts[key]} ${label}${plan.counts[key] === 1 ? '' : 's'}`] : []);
-    lines.push(parts.length ? `Updates ${parts.join(', ')} so they still reach the same layers.` : 'No keys refer to the moved layers.');
+    const keys = parts.filter(part => !part.includes('app rule'));
+    const moved = [...parts.filter(part => part.includes('app rule')), ...(plan.counts.autoMouseLayers ? ['the Auto Mouse layers'] : [])];
+    lines.push(keys.length ? `Also updates ${joinList(keys)}.` : 'No keys refer to the moved layers.');
+    if (moved.length) lines.push(`Also moves ${joinList(moved)}.`);
     return lines;
 }
 
@@ -305,6 +406,7 @@ export function allowedLayerMoves(kb: KeyboardInfo, from: number, fixedLayers: n
         const layer = ((code - field.first) >> field.shift) & field.mask;
         reach.set(layer, Math.min(reach.get(layer) ?? Infinity, field.mask));
     }
+    for (const [layer, max] of settingLayers(kb, count)) reach.set(layer, Math.min(reach.get(layer) ?? Infinity, max));
     for (let to = 0; to < count; to++) {
         if (to === from) continue;
         const newOf = invertLayerOrder(moveLayerOrder(count, from, to));
