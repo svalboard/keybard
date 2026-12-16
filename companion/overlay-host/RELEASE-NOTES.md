@@ -15,7 +15,6 @@ Goes with Svalboard firmware x4.6.12, and bundles the Keybard that next.keybard.
 - **GNOME on Linux:** only the Keybard extension can tell the Overlay which window is in front.
 - **Support reports:** `--diagnose` shows the right AT-SPI state.
 - **Key legends, Swedish / Finnish and Norwegian:** new choices, and Automatic picks them.
-- **Key legends, more layouts:** every Windows and Linux keyboard layout is under "More layouts…".
 - **Key legends list:** sorted A–Z after English (US) and English (UK).
 
 ## New in x4.6.11
