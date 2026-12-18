@@ -19,44 +19,49 @@ export interface MatrixPos {
 }
 
 export interface TesterExitKey {
-    /** Every switch here must be held for EXIT_HOLD_MS. */
+    /** Holding any one of these switches for EXIT_HOLD_MS closes the tester. */
     keys: MatrixPos[];
-    /** How the note names it. */
+    /** How the note names them. */
     name: string;
-    /** True when no key is bound to Esc and the fallback pair is used. */
+    /** True when the base layer has no Esc, so only the index-finger center keys close it. */
     fallback: boolean;
 }
 
 /**
- * The fallback when the base layer has no Esc: both index-finger center keys
- * (left row 1 col 2, right row 6 col 2 on a Svalboard). Two keys, one on each
- * half, are never held together by accident while testing a single key.
+ * The index-finger center keys (left row 1 col 2, right row 6 col 2 on a Svalboard). Either
+ * one, held alone, always closes the tester, whatever the keymap and whichever halves are
+ * plugged in: a person with one half connected must be able to leave.
  */
+const INDEX_CENTERS: MatrixPos[] = [{ row: 1, col: 2 }, { row: 6, col: 2 }];
+
 export const FALLBACK_EXIT: TesterExitKey = {
-    keys: [{ row: 1, col: 2 }, { row: 6, col: 2 }],
-    name: "both index-finger center keys",
+    keys: INDEX_CENTERS,
+    name: "an index-finger center key",
     fallback: true,
 };
 
 /**
- * The exit key for a keymap (layers of keycodes, row * cols + col). A plain
- * KC_ESC wins over a tap-Esc (a mod-tap or layer-tap with Esc on tap); the
- * first in matrix order wins among equals.
+ * The exit keys for a keymap (layers of keycodes, row * cols + col): the base layer's Esc,
+ * if any, plus both index-finger center keys. A plain KC_ESC wins over a tap-Esc (a mod-tap
+ * or layer-tap with Esc on tap); the first in matrix order wins among equals.
  */
 export function findTesterExitKey(keymap: number[][] | undefined | null, cols: number, baseLayer = 0): TesterExitKey {
     const layer = keymap?.[baseLayer] ?? keymap?.[0];
     if (!layer || cols <= 0) return FALLBACK_EXIT;
-    let tap: number | null = null;
-    for (let pos = 0; pos < layer.length; pos++) {
-        if (layer[pos] === KC_ESC) return { keys: [{ row: Math.floor(pos / cols), col: pos % cols }], name: "Esc", fallback: false };
-        if (tap === null && isTapEsc(layer[pos])) tap = pos;
+    let esc: number | null = null, tap: number | null = null;
+    for (let pos = 0; pos < layer.length && esc === null; pos++) {
+        if (layer[pos] === KC_ESC) esc = pos;
+        else if (tap === null && isTapEsc(layer[pos])) tap = pos;
     }
-    if (tap !== null) return { keys: [{ row: Math.floor(tap / cols), col: tap % cols }], name: "Esc", fallback: false };
-    return FALLBACK_EXIT;
+    const at = esc ?? tap;
+    if (at === null) return FALLBACK_EXIT;
+    const e = { row: Math.floor(at / cols), col: at % cols };
+    const rest = INDEX_CENTERS.filter((k) => k.row !== e.row || k.col !== e.col);
+    return { keys: [e, ...rest], name: "Esc or an index-finger center key", fallback: false };
 }
 
 export const isExitHeld = (exit: TesterExitKey, pressed: (row: number, col: number) => boolean) =>
-    exit.keys.length > 0 && exit.keys.every((k) => pressed(k.row, k.col));
+    exit.keys.some((k) => pressed(k.row, k.col));
 
 /**
  * The exit hold, one call per drawn frame. A hold counts only while the tester

@@ -106,25 +106,35 @@ describe("the tester's exit key", () => {
 
     it("is the base layer's Esc", () => {
         const exit = findTesterExitKey([layer({ 22: 0x29 })], cols);
-        expect(exit).toEqual({ keys: [{ row: 3, col: 4 }], name: "Esc", fallback: false });
+        expect(exit.keys[0]).toEqual({ row: 3, col: 4 });
+        expect(exit.name).toBe("Esc or an index-finger center key");
+        expect(exit.fallback).toBe(false);
     });
 
     it("prefers a plain Esc over a tap-Esc, and takes a tap-Esc when there is no plain one", () => {
-        expect(findTesterExitKey([layer({ 5: 0x4129, 22: 0x29 })], cols).keys).toEqual([{ row: 3, col: 4 }]);
-        expect(findTesterExitKey([layer({ 5: 0x4129 })], cols).keys).toEqual([{ row: 0, col: 5 }]);
+        expect(findTesterExitKey([layer({ 5: 0x4129, 22: 0x29 })], cols).keys[0]).toEqual({ row: 3, col: 4 });
+        expect(findTesterExitKey([layer({ 5: 0x4129 })], cols).keys[0]).toEqual({ row: 0, col: 5 });
     });
 
     it("uses the board's default layer, not another layer's Esc", () => {
         const keymap = [layer({}), layer({ 30: 0x29 })];
         expect(findTesterExitKey(keymap, cols, 0)).toBe(FALLBACK_EXIT);
-        expect(findTesterExitKey(keymap, cols, 1).keys).toEqual([{ row: 5, col: 0 }]);
+        expect(findTesterExitKey(keymap, cols, 1).keys[0]).toEqual({ row: 5, col: 0 });
     });
 
-    it("falls back to both index-finger center keys, held together", () => {
+    it("either index-finger center key alone closes it, so one half plugged in is enough", () => {
         const exit = findTesterExitKey([layer({})], cols);
         expect(exit.fallback).toBe(true);
-        expect(exit.name).toBe("both index-finger center keys");
-        expect(isExitHeld(exit, (r, c) => r === 1 && c === 2)).toBe(false);
-        expect(isExitHeld(exit, (r, c) => (r === 1 || r === 6) && c === 2)).toBe(true);
+        expect(exit.name).toBe("an index-finger center key");
+        expect(isExitHeld(exit, (r, c) => r === 1 && c === 2)).toBe(true);
+        expect(isExitHeld(exit, (r, c) => r === 6 && c === 2)).toBe(true);
+        expect(isExitHeld(exit, () => false)).toBe(false);
+    });
+
+    it("keeps the index-finger center keys when the layout has an Esc", () => {
+        const exit = findTesterExitKey([layer({ 22: 0x29 })], cols);
+        expect(isExitHeld(exit, (r, c) => r === 3 && c === 4)).toBe(true);
+        expect(isExitHeld(exit, (r, c) => r === 6 && c === 2)).toBe(true);
+        expect(isExitHeld(exit, (r, c) => r === 1 && c === 2)).toBe(true);
     });
 });

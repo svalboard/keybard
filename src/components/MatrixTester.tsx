@@ -188,6 +188,9 @@ export const MatrixTester: FC = () => {
         const { l } = k;
         return [{ id: k.id, cx: (l.x + l.w / 2) * currentUnitSize, cy: (l.y + l.h / 2) * currentUnitSize, top: l.y * currentUnitSize, r: (Math.max(l.w, l.h) * currentUnitSize) / 2 + 6 }];
     }), [exitKey, placedKeys, currentUnitSize]);
+    // The draw loop reads the marks through a ref, to put the countdown over the key being held.
+    const exitMarksRef = useRef(exitMarks);
+    exitMarksRef.current = exitMarks;
 
     // The open tester: shortcuts off, key events swallowed (the scrim covers the editor).
     useLayoutEffect(() => {
@@ -330,9 +333,16 @@ export const MatrixTester: FC = () => {
             // The exit hold: a countdown in whole seconds, then close. It counts only
             // from a fresh press while live (ExitHold), never from a key held across a focus change.
             const isDown = ({ row, col }: { row: number; col: number }) => ((engine.current[row] >> col) & 1) === 1;
-            const held = exitKey.keys.length > 0 && exitKey.keys.every(isDown);
+            // Any one exit key, held alone, closes the tester (one half plugged in must be enough).
+            const heldKey = exitKey.keys.find(isDown);
+            const held = !!heldKey;
             const downAtSync = exitKey.keys.some(({ row, col }) => ((engine.baseline[row] >> col) & 1) === 1);
-            const left = hold.update(engine.live, held, exitKey.keys.some(isDown), now, engine.syncs, downAtSync);
+            const left = hold.update(engine.live, held, held, now, engine.syncs, downAtSync);
+            if (heldKey && countdownRef.current) {
+                const k = placedKeys.find((p) => p.row === heldKey.row && p.col === heldKey.col);
+                const m = k && exitMarksRef.current.find((x) => x.id === k.id);
+                if (m) { countdownRef.current.style.left = `${m.cx}px`; countdownRef.current.style.top = `${m.top - 10}px`; }
+            }
             if (left === 0) {
                 setStep(0);
                 cancelAnimationFrame(frame);
