@@ -73,6 +73,35 @@ describe('halo', () => {
     });
 });
 
+describe('the layer-change flash', () => {
+    const a = keyService.parse('KC_A')!, b = keyService.parse('KC_B')!, c = keyService.parse('KC_C')!;
+    const board = (map: number[][]) => ({ rows: 10, cols: 6, keymap: map, keylayout: { 0: { row: 0, col: 0, x: 0, y: 0, w: 1, h: 1 } }, trainerLabels: {} });
+    const state = (active: number, map: number[][]) => ({ valid: true, visible: true, board: board(map), active, default: 1, modifiers: null, pressed: [], practiceHidden: [], practiceTarget: null,
+        config: { ...DEFAULTS } });
+    const flashRect = (container: HTMLElement) => container.querySelector(`rect[fill="${DEFAULTS.appearance.changed}"]`);
+
+    it('does not flash every key when the layer on show changes', () => {
+        const { container, rerender } = render(<HostOverlay />);
+        hostState.current = state(1, [[a], [b]]);
+        rerender(<HostOverlay />);
+        expect(flashRect(container)).toBeNull();
+        // A mode change, e.g. into the mouse layer: every key moves at once, but nothing flashes.
+        hostState.current = state(3, [[a], [b]]);
+        rerender(<HostOverlay />);
+        expect(flashRect(container)).toBeNull();
+    });
+
+    it('still flashes a key whose binding changes on the layer on show', () => {
+        const { container, rerender } = render(<HostOverlay />);
+        hostState.current = state(1, [[a], [b]]);
+        rerender(<HostOverlay />);
+        expect(flashRect(container)).toBeNull();
+        hostState.current = state(1, [[c], [b]]);
+        rerender(<HostOverlay />);
+        expect(flashRect(container)).not.toBeNull();
+    });
+});
+
 describe('saving Trainer settings to the Host', () => {
     it('lists only the preferences that changed', () => {
         const before = DEFAULTS, after = { ...DEFAULTS, duration: 300, appearance: { ...DEFAULTS.appearance, halo: false } };

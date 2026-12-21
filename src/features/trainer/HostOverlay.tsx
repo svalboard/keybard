@@ -69,13 +69,24 @@ export default function HostOverlay() {
         return () => window.removeEventListener('keybard-host-backdrop', onBackdrop);
     }, [adaptive, appearance]);
     const bindingSignature = keys.map(k => `${k.id}:${k.code}:${k.layer}`).join(',');
+    // The last layer on show: a layer switch moves every key at once, which is a mode change,
+    // not an edit — the flash is for binding changes on the layer already on show.
+    const prevActive = useRef(state?.active);
     useEffect(() => {
+        const active = state?.active;
+        const layerSwitched = active !== prevActive.current;
+        prevActive.current = active;
+        if (layerSwitched) {
+            previous.current = keys;
+            setChanged(new Set());
+            return;
+        }
         const before = new Map(previous.current.map(k => [k.id, `${k.code}:${k.layer}`]));
         setChanged(new Set(keys.filter(k => before.has(k.id) && before.get(k.id) !== `${k.code}:${k.layer}`).map(k => k.id)));
         previous.current = keys;
         const timer = setTimeout(() => setChanged(new Set()), state?.config.duration ?? 150);
         return () => clearTimeout(timer);
-    }, [bindingSignature, state?.config.duration]);
+    }, [bindingSignature, state?.active, state?.config.duration]);
     if (!state?.valid || !keys.length || !state.visible) return null;
     return <div className="trainer-native-surface"><OverlaySurface keys={keys} appearance={state.config.appearance}
         effect={state.config.effect} duration={state.config.duration} changed={changed}
