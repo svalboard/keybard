@@ -350,8 +350,8 @@ export const KeyBindingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                         console.log("combo update debug: newKeys after", combo.keys);
                     }
 
-                    // A half-made combo stays off; it turns on once it has two keys and an output.
-                    settleCombo(originalCombo, combo);
+                    // A half-made combo is off; a new one turns on once it is complete.
+                    settleCombo(originalCombo, combo, comboId);
 
                     // Capture comboId for closure
                     const cmbId = comboId;

@@ -11,6 +11,8 @@ about 270 times a second in Chromium. Run with `npm run test:e2e:tester-pause`.
   2. The pause is renewed while the tester stays open.
   3. Holding the board's Esc key shows "Keep holding to close: 2", then "1",
      in whole steps, and closes at about 2 s; the pause ends with an off.
+     3b. Either outward key alone closes it, with the countdown over that key.
+     3c. One outward key down when the tester opens blocks only itself.
   4. Tapping Esc only lights it.
   5. Losing window focus sends off at once and stops renewing; focus resumes.
   6. Tab stays inside the tester. The editors' spotlight scrim covers the rest
@@ -21,7 +23,8 @@ about 270 times a second in Chromium. Run with `npm run test:e2e:tester-pause`.
   8. Escape from another keyboard and Close both exit.
   9. Older firmware (?fakeBoard=nopause): its one-line note ("Your firmware
      can't pause typing. Update to block keys while testing."), no pause requests, keys
-     swallowed, Escape exits, Update firmware opens the firmware settings;
+     swallowed, no exit outline and holding an outward key does not close it,
+     Escape exits, Update firmware opens the firmware settings;
      keys still light from VIA's matrix state.
  10. The note fits at phone and desktop widths, light and dark, each line on
      one line at desktop, under the scrim checks; one note style (no ?testerNote).
@@ -109,6 +112,15 @@ def countdown(page: Page):
     return None if el.get_attribute("hidden") is not None else el.inner_text()
 
 
+def countdown_over(page: Page, row: int, col: int) -> bool:
+    """The countdown sits centered just above that exit key's outline."""
+    return page.evaluate("""([key]) => {
+        const cd = document.querySelector('[data-tester-exit-countdown]').getBoundingClientRect();
+        const mark = document.querySelector(`[data-tester-exit-mark] [data-exit-key="${key}"]`).getBoundingClientRect();
+        return Math.abs((cd.left + cd.right) / 2 - (mark.left + mark.right) / 2) <= 2 && cd.bottom <= mark.top && mark.top - cd.bottom <= 20;
+    }""", [f"{row}-{col}"])
+
+
 def spy_listeners(page: Page):
     """A bubble-phase listener on window, as Keybard's shortcuts use; it records what reaches it."""
     page.evaluate("""() => {
@@ -193,11 +205,29 @@ def flow_one_ring_out_exits(browser, url):
         press(page, row, col, True)
         page.wait_for_timeout(300)
         assert countdown(page) == "Keep holding to close: 2", countdown(page)
+        assert countdown_over(page, row, col), f"the countdown is not over the held key ({row}, {col})"
         expect(page.locator(TESTER)).to_have_count(0, timeout=4000)
         press(page, row, col, False)
         page.wait_for_timeout(300)
     assert not errors, errors
     context.close()
+
+
+def flow_other_ring_out_exits_while_one_is_down(browser, url):
+    """One outward key down when the tester opens blocks only itself: the other one still closes it."""
+    for stuck, other in (((3, 4), (8, 1)), ((8, 1), (3, 4))):
+        context, page, errors = open_board(browser, url)
+        press(page, *stuck, True)
+        open_tester(page)
+        page.wait_for_timeout(300)
+        assert countdown(page) is None, "a key down at opening must go up first"
+        press(page, *other, True)
+        page.wait_for_timeout(300)
+        assert countdown(page) == "Keep holding to close: 2", countdown(page)
+        assert countdown_over(page, *other), f"the countdown is not over the held key {other}"
+        expect(page.locator(TESTER)).to_have_count(0, timeout=4000)
+        assert not errors, errors
+        context.close()
 
 
 def flow_tap_esc_lights(browser, url):
@@ -335,6 +365,12 @@ def flow_older_firmware(browser, url):
     press(page, 2, 2, False)
     expect(page.locator("[data-matrix-key='2-2']")).not_to_have_attribute("data-down", "")
     expect(page.locator("[data-key-count]")).to_have_count(0)
+    # No countdown or outline here, so holding an outward key does not close it (Escape does).
+    expect(page.locator("[data-tester-exit-mark]")).to_have_count(0)
+    press(page, 3, 4, True)
+    page.wait_for_timeout(2600)
+    expect(page.locator(TESTER)).to_be_visible()
+    press(page, 3, 4, False)
     page.wait_for_timeout(500)
     assert requests(page) == [], requests(page)
     spy_listeners(page)
@@ -566,7 +602,8 @@ def main() -> int:
         ("1. opening the tester sends the pause on; the note names Esc", flow_open_sends_on),
         ("2. the pause is renewed while the tester is open", flow_renews),
         ("3. holding the left ring finger's outward key counts down 2, 1 in whole steps and closes at 2 s; off is sent", flow_hold_esc_exits),
-        ("3b. one ring finger's outward key alone closes it (one half plugged in)", flow_one_ring_out_exits),
+        ("3b. one ring finger's outward key alone closes it (one half plugged in); the countdown sits over it", flow_one_ring_out_exits),
+        ("3c. one outward key down at opening: the other one still closes it", flow_other_ring_out_exits_while_one_is_down),
         ("4. tapping Esc only lights it", flow_tap_esc_lights),
         ("5. blur sends off at once and stops renewing; focus resumes", flow_blur_sends_off),
         ("6. Tab stays inside the tester; the spotlight scrim covers the editor", flow_tab_stays),

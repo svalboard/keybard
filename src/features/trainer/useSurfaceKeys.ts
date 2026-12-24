@@ -3,6 +3,7 @@ import { getKeyDisplayText } from '@/utils/key-display';
 import { keyService } from '@/services/key.service';
 import { getLabelForKeycode } from '@/components/Keyboards/layouts';
 import { getKeyLabel } from '@/utils/layers';
+import { keyLabel } from '@/utils/key-text';
 import { altgrOnlyLegend, dualLegendFor, hasAltGr, type DualLegend, type LegendOptions } from '@/lib/shiftedLegends';
 import { geometry, resolveBinding } from './core';
 
@@ -60,7 +61,9 @@ export function surfaceKeys(board: KeyboardInfo & { trainerLabels?: Record<strin
         if (heldChar) { dual = null; letter = heldChar; if (!keyContents?.type || keyContents.type === 'basic') text.bottomStr = ''; }
         if (altgrOnly) { text.bottomStr = ''; letter = altgrOnly; }
         if (isAltGrKey) { text.topLabel = ''; text.bottomStr = ''; letter = 'AltGr'; }
-        return { ...k, ...binding, legend: { keycode, keyContents, ...text, ...(dual ? { dual } : {}), displayLabel: needsDeviceLabel && deviceLabel && keyContents?.type !== 'tapdance' ? deviceLabel : letter }, label: needsDeviceLabel && deviceLabel ? deviceLabel :
+        // The key named in words, as Keybard names it (the drawn label is split into lines).
+        const name = needsDeviceLabel && deviceLabel ? deviceLabel : keyLabel(board, binding.code, layoutId);
+        return { ...k, ...binding, name, legend: { keycode, keyContents, ...text, ...(dual ? { dual } : {}), displayLabel: needsDeviceLabel && deviceLabel && keyContents?.type !== 'tapdance' ? deviceLabel : letter }, label: needsDeviceLabel && deviceLabel ? deviceLabel :
             [text.topLabel, letter, text.bottomStr].filter(Boolean).join('\n') };
     });
 }

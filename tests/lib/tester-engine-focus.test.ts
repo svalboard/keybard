@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FlickerCounts, FlickerRead } from "@/services/flicker-latch";
 import { TesterEngine } from "@/lib/tester-engine";
-import { EXIT_HOLD_MS, ExitHold } from "@/utils/tester-exit-key";
+import { EXIT_HOLD_MS, ExitHold, ExitHolds, findTesterExitKey } from "@/utils/tester-exit-key";
 
 const ROWS = 10, COLS = 6;
 
@@ -239,83 +239,126 @@ describe("TesterEngine across focus changes", () => {
 describe("ExitHold", () => {
     it("counts a fresh press after the key was seen up", () => {
         const h = new ExitHold();
-        expect(h.update(true, false, false, 0)).toBeNull();
-        expect(h.update(true, true, true, 100)).toBe(EXIT_HOLD_MS);
-        expect(h.update(true, true, true, 100 + EXIT_HOLD_MS - 1)).toBe(1);
-        expect(h.update(true, true, true, 100 + EXIT_HOLD_MS)).toBe(0);
+        expect(h.update(true, false, 0)).toBeNull();
+        expect(h.update(true, true, 100)).toBe(EXIT_HOLD_MS);
+        expect(h.update(true, true, 100 + EXIT_HOLD_MS - 1)).toBe(1);
+        expect(h.update(true, true, 100 + EXIT_HOLD_MS)).toBe(0);
     });
 
     it("never counts before the first live reading", () => {
         const h = new ExitHold();
-        expect(h.update(false, true, true, 0)).toBeNull();
-        expect(h.update(false, true, true, 5000)).toBeNull();
+        expect(h.update(false, true, 0)).toBeNull();
+        expect(h.update(false, true, 5000)).toBeNull();
     });
 
     it("needs the key up first when it is down at the first live reading", () => {
         const h = new ExitHold();
-        expect(h.update(true, true, true, 0)).toBeNull();
-        expect(h.update(true, true, true, 5000)).toBeNull();
-        expect(h.update(true, false, false, 5100)).toBeNull();
-        expect(h.update(true, true, true, 5200)).toBe(EXIT_HOLD_MS);
+        expect(h.update(true, true, 0)).toBeNull();
+        expect(h.update(true, true, 5000)).toBeNull();
+        expect(h.update(true, false, 5100)).toBeNull();
+        expect(h.update(true, true, 5200)).toBe(EXIT_HOLD_MS);
     });
 
     it("a hold carried across going away and coming back never closes", () => {
         const h = new ExitHold();
-        h.update(true, false, false, 0, 1, false);
-        expect(h.update(true, true, true, 100, 1, false)).toBe(EXIT_HOLD_MS);
+        h.update(true, false, 0, 1, false);
+        expect(h.update(true, true, 100, 1, false)).toBe(EXIT_HOLD_MS);
         h.reset(); // going away (MatrixTester's goAway)
-        expect(h.update(false, true, true, 500, 1, false)).toBeNull(); // away
+        expect(h.update(false, true, 500, 1, false)).toBeNull(); // away
         // Back: the fresh reading still has Esc down (sync 2), so no hold.
-        expect(h.update(false, true, true, 2900, 2, true)).toBeNull();
-        expect(h.update(true, true, true, 3000, 2, true)).toBeNull();
-        expect(h.update(true, true, true, 9000, 2, true)).toBeNull();
-        expect(h.update(true, false, false, 9100, 2, true)).toBeNull(); // released
-        expect(h.update(true, true, true, 9200, 2, true)).toBe(EXIT_HOLD_MS); // a fresh press
-    });
-
-    it("the fallback pair: both must be up before a hold counts", () => {
-        const h = new ExitHold();
-        expect(h.update(true, false, true, 0)).toBeNull(); // one of the two held from the start
-        expect(h.update(true, true, true, 100)).toBeNull(); // the other joins: not armed yet
-        expect(h.update(true, false, false, 200)).toBeNull();
-        expect(h.update(true, false, true, 300)).toBeNull();
-        expect(h.update(true, true, true, 400)).toBe(EXIT_HOLD_MS);
+        expect(h.update(false, true, 2900, 2, true)).toBeNull();
+        expect(h.update(true, true, 3000, 2, true)).toBeNull();
+        expect(h.update(true, true, 9000, 2, true)).toBeNull();
+        expect(h.update(true, false, 9100, 2, true)).toBeNull(); // released
+        expect(h.update(true, true, 9200, 2, true)).toBe(EXIT_HOLD_MS); // a fresh press
     });
 
     it("arms from the fresh reading: a press that landed after it counts at once", () => {
         const h = new ExitHold();
         // Opening: Esc was up in the baseline, and is down by the first live frame.
-        expect(h.update(true, true, true, 0, 1, false)).toBe(EXIT_HOLD_MS);
-        expect(h.update(true, true, true, EXIT_HOLD_MS, 1, false)).toBe(0);
+        expect(h.update(true, true, 0, 1, false)).toBe(EXIT_HOLD_MS);
+        expect(h.update(true, true, EXIT_HOLD_MS, 1, false)).toBe(0);
     });
 
     it("an Esc down in the fresh reading after coming back must go up first", () => {
         const h = new ExitHold();
-        h.update(true, false, false, 0, 1, false);
-        expect(h.update(true, true, true, 100, 1, false)).toBe(EXIT_HOLD_MS);
-        expect(h.update(false, true, true, 500, 1, false)).toBeNull(); // away
-        expect(h.update(true, true, true, 3000, 2, true)).toBeNull(); // back: down in the new baseline
-        expect(h.update(true, true, true, 9000, 2, true)).toBeNull();
-        expect(h.update(true, false, false, 9100, 2, true)).toBeNull();
-        expect(h.update(true, true, true, 9200, 2, true)).toBe(EXIT_HOLD_MS);
+        h.update(true, false, 0, 1, false);
+        expect(h.update(true, true, 100, 1, false)).toBe(EXIT_HOLD_MS);
+        expect(h.update(false, true, 500, 1, false)).toBeNull(); // away
+        expect(h.update(true, true, 3000, 2, true)).toBeNull(); // back: down in the new baseline
+        expect(h.update(true, true, 9000, 2, true)).toBeNull();
+        expect(h.update(true, false, 9100, 2, true)).toBeNull();
+        expect(h.update(true, true, 9200, 2, true)).toBe(EXIT_HOLD_MS);
     });
 
     it("a press between the baseline and the first live read counts", () => {
         const h = new ExitHold();
         // The baseline (Esc up) has landed; this frame runs before the first live read.
-        expect(h.update(false, false, false, 0, 1, false)).toBeNull();
+        expect(h.update(false, false, 0, 1, false)).toBeNull();
         // Esc goes down; the next frame is live.
-        expect(h.update(true, true, true, 10, 1, false)).toBe(EXIT_HOLD_MS);
+        expect(h.update(true, true, 10, 1, false)).toBe(EXIT_HOLD_MS);
     });
 
     it("releasing ends the hold; reset disarms", () => {
         const h = new ExitHold();
-        h.update(true, false, false, 0);
-        h.update(true, true, true, 100);
-        expect(h.update(true, false, false, 600)).toBeNull();
-        expect(h.update(true, true, true, 700)).toBe(EXIT_HOLD_MS);
+        h.update(true, false, 0);
+        h.update(true, true, 100);
+        expect(h.update(true, false, 600)).toBeNull();
+        expect(h.update(true, true, 700)).toBe(EXIT_HOLD_MS);
         h.reset();
-        expect(h.update(true, true, true, 800)).toBeNull();
+        expect(h.update(true, true, 800)).toBeNull();
+    });
+});
+
+describe("ExitHolds: either ring finger's outward key", () => {
+    const LEFT = { row: 3, col: 4 }, RIGHT = { row: 8, col: 1 };
+    /** Matrix rows with these switches down. */
+    const rows = (...down: { row: number; col: number }[]) => {
+        const r = new Uint8Array(ROWS);
+        for (const k of down) r[k.row] |= 1 << k.col;
+        return r;
+    };
+
+    it("either one held alone closes it, and the hold sits on that key", () => {
+        for (const key of [LEFT, RIGHT]) {
+            const h = new ExitHolds(findTesterExitKey());
+            expect(h.update(true, rows(), rows(), 0, 1)).toBeNull();
+            expect(h.update(true, rows(key), rows(), 100, 1)).toEqual({ key, left: EXIT_HOLD_MS });
+            expect(h.update(true, rows(key), rows(), 100 + EXIT_HOLD_MS, 1)).toEqual({ key, left: 0 });
+        }
+    });
+
+    it("another key held does not count", () => {
+        const h = new ExitHolds(findTesterExitKey());
+        expect(h.update(true, rows({ row: 1, col: 2 }, { row: 6, col: 2 }), rows(), 0, 1)).toBeNull();
+    });
+
+    it("a key down in the fresh reading blocks only itself: the other one still closes it", () => {
+        for (const [stuck, other] of [[LEFT, RIGHT], [RIGHT, LEFT]]) {
+            const h = new ExitHolds(findTesterExitKey());
+            // Open with one key down; it stays down the whole time.
+            expect(h.update(true, rows(stuck), rows(stuck), 0, 1)).toBeNull();
+            expect(h.update(true, rows(stuck), rows(stuck), 5000, 1)).toBeNull();
+            // A fresh press of the other key counts at once, and the hold sits on it.
+            expect(h.update(true, rows(stuck, other), rows(stuck), 5100, 1)).toEqual({ key: other, left: EXIT_HOLD_MS });
+            expect(h.update(true, rows(stuck, other), rows(stuck), 5100 + EXIT_HOLD_MS, 1)).toEqual({ key: other, left: 0 });
+        }
+    });
+
+    it("the key down in the fresh reading counts once it has gone up and down again", () => {
+        const h = new ExitHolds(findTesterExitKey());
+        expect(h.update(true, rows(LEFT), rows(LEFT), 0, 1)).toBeNull();
+        expect(h.update(true, rows(), rows(LEFT), 100, 1)).toBeNull();
+        expect(h.update(true, rows(LEFT), rows(LEFT), 200, 1)).toEqual({ key: LEFT, left: EXIT_HOLD_MS });
+    });
+
+    it("going away ends the hold and needs a fresh press after coming back", () => {
+        const h = new ExitHolds(findTesterExitKey());
+        h.update(true, rows(), rows(), 0, 1);
+        expect(h.update(true, rows(RIGHT), rows(), 100, 1)).not.toBeNull();
+        h.reset();
+        expect(h.update(false, rows(RIGHT), rows(RIGHT), 500, 2)).toBeNull();
+        expect(h.update(true, rows(RIGHT), rows(RIGHT), 3000, 2)).toBeNull();
     });
 });
 

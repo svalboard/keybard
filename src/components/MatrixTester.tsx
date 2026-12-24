@@ -19,7 +19,7 @@ import { TesterEngine } from "@/lib/tester-engine";
 import { keyboardService } from "@/services/keyboard.service";
 import { requestSettingsSection } from "@/layout/SecondarySidebar/Panels/settings/anchor";
 import { SpotlightScrim } from "@/layout/BindingSpotlight";
-import { ExitHold, findTesterExitKey } from "@/utils/tester-exit-key";
+import { ExitHolds, findTesterExitKey } from "@/utils/tester-exit-key";
 
 /** An Escape keydown this soon after the window gains focus, with no keyup first, is a held key. */
 const ESC_AFTER_FOCUS_MS = 150;
@@ -271,7 +271,7 @@ export const MatrixTester: FC = () => {
         const shownDown = new Uint8Array(rows), shownSeen = new Uint8Array(rows);
         const shownCounts = new Uint16Array(rows * cols);
         let drawnVersion = -1, drawnCounts = -1;
-        const hold = new ExitHold();
+        const hold = new ExitHolds(exitKey);
         let shownStep = 0;
         let frame = 0, frames = 0, drawnFrames = 0;
 
@@ -328,14 +328,13 @@ export const MatrixTester: FC = () => {
                 }
             }
             // The exit hold: a countdown in whole seconds, then close. It counts only
-            // from a fresh press while live (ExitHold), never from a key held across a focus change.
-            const isDown = ({ row, col }: { row: number; col: number }) => ((engine.current[row] >> col) & 1) === 1;
+            // from a fresh press while live (ExitHolds), never from a key held across a focus change.
             // Any one exit key, held alone, closes the tester (one half plugged in must be enough).
-            const heldKey = exitKey.keys.find(isDown);
-            const held = !!heldKey;
-            const downAtSync = exitKey.keys.some(({ row, col }) => ((engine.baseline[row] >> col) & 1) === 1);
-            const left = hold.update(engine.live, held, held, now, engine.syncs, downAtSync);
-            if (heldKey && countdownRef.current) {
+            // Without typing pause there is no countdown to show, and Esc closes the tester.
+            const holding = supportsPause ? hold.update(engine.live, engine.current, engine.baseline, now, engine.syncs) : null;
+            const left = holding ? holding.left : null;
+            if (holding && countdownRef.current) {
+                const heldKey = holding.key;
                 const k = placedKeys.find((p) => p.row === heldKey.row && p.col === heldKey.col);
                 const m = k && exitMarksRef.current.find((x) => x.id === k.id);
                 if (m) { countdownRef.current.style.left = `${m.cx}px`; countdownRef.current.style.top = `${m.top - 10}px`; }
@@ -405,7 +404,7 @@ export const MatrixTester: FC = () => {
             delete window.keybardTester;
             keyEls.forEach((el) => { el?.removeAttribute("data-down"); el?.removeAttribute("data-seen"); });
         };
-    }, [isConnected, keyboard, hasLatch, matrixRows, matrixCols, exitKey, placedKeys]);
+    }, [isConnected, keyboard, hasLatch, matrixRows, matrixCols, exitKey, placedKeys, supportsPause]);
 
     const handleClearMatrix = useCallback(() => engineRef.current?.clearSeen(), []);
     const handleResetCounts = useCallback(() => engineRef.current?.resetCounts(), []);

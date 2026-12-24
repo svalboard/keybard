@@ -7,8 +7,8 @@ const isEmptyKey = (kc: unknown) => kc === undefined || kc === null || kc === ""
 export const isBlankCombo = (combo: ComboEntry | undefined): boolean =>
     !combo || ((combo.keys ?? []).every(isEmptyKey) && isEmptyKey(combo.output));
 
-// New leaders and alt-repeat keys start on, and new combos once they are
-// complete: a slot the board has never used reads back zeroed, which is off.
+// New leaders, alt-repeat keys and combos start on: a slot the board has
+// never used reads back zeroed, which is off.
 
 /** The trigger keys that are set, in slot order. */
 const setKeys = (combo: ComboEntry | undefined): string[] => (combo?.keys ?? []).filter((k) => !isEmptyKey(k));
@@ -22,30 +22,71 @@ export const isComboComplete = (combo: ComboEntry | undefined): boolean =>
     !!combo && setKeys(combo).length >= 2 && !isEmptyKey(combo.output);
 
 /**
- * The on/off of a combo edited in Keybard, so the board never runs a half-made
- * one. An incomplete combo is off. A combo that becomes complete in this edit
- * turns on, as a new combo does; one that was already complete keeps its
- * on/off. Combos loaded from the board or a file are only settled when they
- * are edited. Mutates and returns `after`.
+ * New combos being built, maybe over several edits: for each slot, the entry
+ * Keybard itself last settled while the combo was new. A slot is new only
+ * while it still holds exactly that entry, so anything else that replaces it
+ * (undo, Discard, an import or restore, Clear, a reload) ends it by itself.
+ * Kept in memory only (never in options, never in a file).
  */
-export function settleCombo(before: ComboEntry | undefined, after: ComboEntry): ComboEntry {
+const newCombos = new Map<number, string>();
+const entryKey = (c: ComboEntry | undefined) => (c ? JSON.stringify([c.keys ?? [], c.output ?? null, c.options ?? 0]) : "");
+
+/** Whether combo `index`, holding `combo`, is a new combo that turns on once it is complete. */
+export const isNewCombo = (index: number, combo: ComboEntry | undefined): boolean =>
+    !!combo && newCombos.get(index) === entryKey(combo);
+
+/** Forget which combos are new (a board was loaded, or a test starts). */
+export function forgetNewCombos(): void {
+    newCombos.clear();
+}
+
+/** `combo` with its on bit cleared when it is incomplete: the on/off the board runs. */
+export function offIfIncomplete(combo: ComboEntry): ComboEntry {
+    return isComboComplete(combo) ? combo : { ...combo, options: (combo.options ?? 0) & ~ComboOptions.ENABLED };
+}
+
+/**
+ * The on/off of combo `index` after an edit in Keybard. Its options always
+ * equal what the board holds: an incomplete combo is off. A combo built from a
+ * blank slot turns on when it first becomes complete; any other edit keeps the
+ * on/off, so a combo that is off stays off, and one made incomplete goes off
+ * and stays off until it is switched on. Mutates and returns `after`.
+ */
+export function settleCombo(before: ComboEntry | undefined, after: ComboEntry, index: number): ComboEntry {
+    const building = !isBlankCombo(after) && (isBlankCombo(before) || isNewCombo(index, before));
     const options = after.options ?? 0;
     if (!isComboComplete(after)) after.options = options & ~ComboOptions.ENABLED;
-    else if (!isComboComplete(before)) after.options = options | ComboOptions.ENABLED;
+    else if (building) after.options = options | ComboOptions.ENABLED;
+    if (building && !isComboComplete(after)) newCombos.set(index, entryKey(after));
+    else newCombos.delete(index);
     return after;
 }
 
 /**
- * The entry Keybard writes to the board for a combo edited in Keybard. The
- * firmware reads trigger keys up to the first blank slot, so set keys are
- * moved to the front: [A, -, B] is written [A, B, -]. An incomplete combo is
- * written off, so the board holds it inert while keys are being picked.
+ * The entry Keybard writes to the board for a combo. The firmware reads
+ * trigger keys up to the first blank slot, so set keys are moved to the
+ * front: [A, -, B] is written [A, B, -]. An incomplete combo is written off,
+ * also one from a file or an older board, so the board never runs it.
  */
 export function comboForBoard(combo: ComboEntry): ComboEntry {
     const keys = setKeys(combo);
     const length = Math.max(4, combo.keys?.length ?? 0);
     const options = isComboComplete(combo) ? combo.options ?? 0 : (combo.options ?? 0) & ~ComboOptions.ENABLED;
     return { ...combo, keys: [...keys, ...Array(length - keys.length).fill("KC_NO")], options };
+}
+
+/**
+ * A combo for comparing, `code` reading a key name or number as its keycode.
+ * Written (the default): as the board will hold it once written
+ * (comboForBoard: keys moved to the front, an incomplete combo off). Not
+ * written: as it stands, for a combo read from the board, so a gap an older
+ * Keybard left between its keys, or an incomplete combo it runs on, shows as
+ * a difference and gets written. A blank slot does nothing on or off, so it
+ * is always compared as written (layouts ship blank combos marked on).
+ */
+export function comboBoardShape(combo: ComboEntry, code: (k: unknown) => number, written = true): [number[], number, number] {
+    const c = written || isBlankCombo(combo) ? comboForBoard({ ...combo, keys: combo.keys ?? [] }) : combo;
+    return [[0, 1, 2, 3].map((i) => code(c.keys?.[i] ?? 0)), code(c.output), (c.options ?? 0) >>> 0];
 }
 
 /** A copy of `keyboard` whose combo `index` is what the board should get (comboForBoard). */

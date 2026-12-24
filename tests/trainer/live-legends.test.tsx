@@ -4,11 +4,19 @@ import { surfaceKeys } from '@/features/trainer/useSurfaceKeys';
 import { keyService } from '@/services/key.service';
 import { OverlaySurface } from '@/features/trainer/OverlaySurface';
 import { DEFAULTS } from '@/features/trainer/core';
+import { keyLabel } from '@/utils/key-text';
 function keys(key: string, modifiers?: { shift: boolean; capsLock: boolean }) {
     const code = keyService.parse(key)!;
     return surfaceKeys({ rows: 10, cols: 6, keymap: [[code]],
         keylayout: { 0: { row: 0, col: 0, x: 0, y: 0, w: 1, h: 1 } } }, 0, 1, 'Both', 'us', modifiers);
 }
+describe('the overlay key tooltip', () => {
+    it.each(['KC_BTN1', 'LSFT_T(KC_A)', 'MO(3)', 'KC_ENTER'])('names %s as Keybard does (keyLabel)', action => {
+        const { container } = render(<OverlaySurface keys={keys(action)} appearance={DEFAULTS.appearance} changed={new Set()} held={new Set()} hidden={new Set()} effect="Off" duration={150} />);
+        const code = keyService.parse(action)!;
+        expect(container.querySelector('title')!.textContent).toBe(`${keys(action)[0].hand} · ${keyLabel(null, code, 'us')} · layer 0`);
+    });
+});
 describe('live overlay legends', () => {
     it.each([[false,false,'a'], [true,false,'A'], [false,true,'A'], [true,true,'a']] as const)(
         'Shift %s Caps %s gives %s', (shift,capsLock,expected) => expect(keys('KC_A', {shift,capsLock})[0].label).toBe(expected));
