@@ -13,8 +13,8 @@ export type ResolvedTheme = "light" | "dark";
 
 export const THEME_SETTING_NAME = "theme";
 
-/** Default for profiles with no stored theme. Keep in sync with the src/index.html head script. */
-export const DEFAULT_THEME_PREF: ThemePref = "light";
+/** Default for profiles with no stored theme (or a stored one this build doesn't recognise): follow the OS. Keep in sync with the src/index.html head script. */
+export const DEFAULT_THEME_PREF: ThemePref = "system";
 
 /** Dark page background. Must equal --kb-gray in .dark (src/index.css) and the src/index.html inline style. */
 export const DARK_PAGE_BG = "#141517";

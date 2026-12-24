@@ -5,7 +5,8 @@
         <!--
             No-flash theme: apply html.dark before first paint. Reads the same namespaced
             "keyboard-settings" JSON that SettingsService writes (src/utils/app-storage.ts).
-            Default is light on this branch (keep in sync with DEFAULT_THEME_PREF in src/lib/theme.ts).
+            Default is system (follow the OS) when no theme is stored (keep in sync with
+            DEFAULT_THEME_PREF in src/lib/theme.ts).
             The background colour #141517 must equal --kb-gray in .dark (src/index.css);
             tests/utils/theme.test.ts asserts they match.
         -->
@@ -19,6 +20,7 @@
                     // A ?theme=light|dark review link forces the theme for this load (src/lib/deepLinks.ts).
                     var forced = /[?&]theme=(light|dark)(&|$)/i.exec(window.location.search);
                     if (forced) pref = forced[1].toLowerCase();
+                    if (pref !== "light" && pref !== "dark" && pref !== "system") pref = "system";
                     var dark = pref === "dark" ||
                         (pref === "system" && typeof window.matchMedia === "function" &&
                             window.matchMedia("(prefers-color-scheme: dark)").matches);
