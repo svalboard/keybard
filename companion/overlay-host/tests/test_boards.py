@@ -639,6 +639,7 @@ class BallMenuTests(unittest.TestCase):
             build_settings_menus, sync_balls, set_ball = (main.Host.__dict__[n] for n in ('build_settings_menus', 'sync_balls', 'set_ball'))
             fill_board_menu = open_colors = lambda self: None
             set_config = lambda self, **fields: None
+            set_strip_position = lambda self: None
         host = Harness(); self.addCleanup(host.deleteLater)
         host.state, host.publish_state = state, mock.Mock()
         host.build_settings_menus()

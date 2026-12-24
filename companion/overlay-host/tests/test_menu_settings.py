@@ -27,6 +27,14 @@ class PresetTest(unittest.TestCase):
             config = validate_config(dict(DEFAULTS, **EFFECTS[name]))
             self.assertEqual((config['effect'], config['duration']), (EFFECTS[name]['effect'], EFFECTS[name]['duration']))
 
+    def test_strip_position_choices_are_valid_config(self):
+        from keybard_host.state import STRIP_POSITIONS
+        self.assertEqual(DEFAULTS['stripPosition'], 'topright')
+        for value in STRIP_POSITIONS:
+            self.assertEqual(validate_config(dict(DEFAULTS, stripPosition=value))['stripPosition'], value)
+        with self.assertRaises(ValueError):
+            validate_config(dict(DEFAULTS, stripPosition='middle'))
+
 
 @unittest.skipUnless(QT, 'Requires the native Qt WebEngine runtime')
 class MenuWiringTest(unittest.TestCase):
@@ -40,9 +48,14 @@ class MenuWiringTest(unittest.TestCase):
         controls = OverlayControls(surface, lambda: None, add_settings=lambda menu: menu.addMenu(board))
         try:
             texts = [a.text() for a in controls.more.menu().actions() if not a.isSeparator()]
-            self.assertEqual(texts, ['Open Keybard', 'Board', 'Capital letters', 'Adaptive contrast', 'Place at bottom', 'Reload board layout'])
+            self.assertEqual(texts, ['Open Keybard', 'Board', 'Capital letters', 'Adaptive contrast', 'Place at bottom', 'Reload board layout', 'Quit Keybard Overlay'])
         finally:
             controls.close(); surface.close(); controls.deleteLater(); surface.deleteLater()
+
+    def test_strip_position_menu_names_cover_the_config_values(self):
+        from keybard_host.state import STRIP_POSITIONS
+        from keybard_host.__main__ import STRIP_POSITION_NAMES
+        self.assertEqual(set(STRIP_POSITION_NAMES.values()), set(STRIP_POSITIONS))
 
 
 if __name__ == '__main__':

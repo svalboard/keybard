@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import secrets
 import sys
+import subprocess
+import tempfile
 import threading
 import time
 
@@ -24,9 +26,26 @@ import time
 # makes the "unsafe" flag acceptable.
 WINDOWS_CHROMIUM_FLAGS = ('--disable-gpu', '--disable-gpu-compositing',
                           '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader')
+# Linux: the GPU compositor (Vulkan through the system driver) paints the transparent
+# page into an opaque surface, so the window loses its per-pixel alpha and shows as a
+# tinted slab. Measured on Hyprland: with full GPU compositing the whole overlay region
+# reads as one solid color; with compositing off the background matches the desktop
+# pixel for pixel. Only the compositor is disabled, so WebGL keeps the GPU and the
+# pointing devices stay smooth. On a machine with no usable GPU the ball may not render:
+# add --disable-gpu --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader
+# to QTWEBENGINE_CHROMIUM_FLAGS to force the all-software recipe.
+LINUX_CHROMIUM_FLAGS = ('--disable-gpu-compositing',)
+
+def merge_chromium_flags(flags):
+    """Add the overlay's rendering flags to QTWEBENGINE_CHROMIUM_FLAGS, keeping a value
+    already in the environment. Must run before Qt WebEngine starts."""
+    existing = os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', '').split()
+    os.environ['QTWEBENGINE_CHROMIUM_FLAGS'] = ' '.join(existing + [f for f in flags if f not in existing])
+
 if sys.platform == 'win32':
-    _flags = os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', '').split()
-    os.environ['QTWEBENGINE_CHROMIUM_FLAGS'] = ' '.join(_flags + [f for f in WINDOWS_CHROMIUM_FLAGS if f not in _flags])
+    merge_chromium_flags(WINDOWS_CHROMIUM_FLAGS)
+elif sys.platform.startswith('linux'):
+    merge_chromium_flags(LINUX_CHROMIUM_FLAGS)
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal, QObject, QStandardPaths, QLockFile, QSize, QPoint, QPointF, QRectF
 from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
@@ -201,11 +220,201 @@ def host_icon(light_background):
     return QIcon(str(Path(__file__).parent / 'assets' / name))
 
 
+def hyprland_enabled():
+    """True when we can ask Hyprland to move the window for us (its Lua API is the only way:
+    a nofocus click-through window can't be grabbed for a pointer move by any client). Tests
+    patch this, so keep it a plain lookup."""
+    return bool(os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'))
+
+
+def tray_is_reachable(platform=None):
+    """Can the user actually get to the tray icon? If not, the controls strip is the only
+    window that reaches the Host, and closing it must quit rather than hide.
+
+    - Windows/macOS: yes - the tray (or menu bar) is a platform guarantee.
+    - X11: Qt's own answer - it talks to the XEmbed tray manager directly.
+    - Wayland: the icon exists only as a StatusNotifierItem on the session bus, and this
+      build of Qt reports the tray as available even when the item was never registered
+      (no bar shows it), so check the bus for this process's own item. Checked at close
+      time, not at startup: registration, when it happens, is async. Without busctl
+      (no systemd) the answer is no - closing ends the Host, never the reverse, which
+      would orphan the overlay with its only interactive window hidden."""
+    platform = platform or sys.platform
+    if not platform.startswith('linux'):
+        return True
+    if os.environ.get('XDG_SESSION_TYPE', '') == 'wayland':
+        try:
+            out = subprocess.run(['busctl', '--user', 'list'], capture_output=True, text=True, timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return ('org.kde.StatusNotifierItem-%d-' % os.getpid()) in out.stdout
+    return QSystemTrayIcon.isSystemTrayAvailable()
+
+
+def hyprland_move(dx, dy):
+    """Shift the overlay and its controls strip by (dx, dy) through Hyprland's Lua API (hyprctl
+    eval), keeping the strip pinned to the overlay. Best effort: a failed call is logged once,
+    since a machine without hyprctl/Lua (older Hyprland) must not lose the rest of its grip.
+    Returns True when the move was sent."""
+    if not dx and not dy:
+        return True
+    # '^Keybard ' (capital K, trailing space) matches exactly the two overlay windows; a
+    # Keybard website tab in the browser is 'keybard.svalboard.com' or 'KeyBard - ...'.
+    lua = (
+        'for _, win in ipairs(hl.get_windows()) do '
+        "if win.title:match('^Keybard ') then "
+        'hl.dispatch(hl.dsp.window.move({ x = %d, y = %d, relative = true, window = win })) '
+        'end end' % (dx, dy)
+    )
+    try:
+        result = subprocess.run(['hyprctl', 'eval', lua], capture_output=True, timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        if not getattr(hyprland_move, '_warned', False):
+            log.warning('hyprctl is not available; the drag handle cannot move the overlay here')
+            hyprland_move._warned = True
+        return False
+    if result.returncode != 0:
+        text = (result.stderr or result.stdout).decode(errors='replace').strip()
+        if not getattr(hyprland_move, '_warned', False):
+            log.warning('Hyprland refused the overlay move: %s', text.splitlines()[0][:200] if text else 'unknown error')
+            hyprland_move._warned = True
+        return False
+    return True
+
+
+def _lua_quote(value):
+    """A Lua double-quoted string literal for value (a title pattern or workspace name from our
+    own config)."""
+    return '"' + str(value).replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def hyprland_window_state():
+    """One line per window, overlay first: '<workspace> <x> <y>', or '-' for a hidden window
+    (a collapsed overlay has no surface). None when Hyprland/hyprctl can't be asked. A single
+    call reads both, because Host checks workspaces and the strip's anchor once a second.
+
+    The probe path is embedded in the Lua itself: hyprctl's eval context sees only a
+    sanitized environment (no custom variables, and not always TMPDIR), so both sides must
+    agree on the name. It is derived from the instance signature, which is present in both."""
+    probe = Path(tempfile.gettempdir()) / f'keybard-host-ws-{os.environ["HYPRLAND_INSTANCE_SIGNATURE"]}'
+    lua = (
+        f"local out = io.open({_lua_quote(str(probe))}, 'w') "
+        "local o, s = '-', '-' "
+        'for _, win in ipairs(hl.get_windows()) do '
+        "if win.title:match('^Keybard ') then "
+        "local line = win.workspace.name .. ' ' .. win.at.x .. ' ' .. win.at.y "
+        "if win.title:find('controls') then s = line else o = line end "
+        'end end '
+        "out:write(o .. '\\n' .. s) out:close()"
+    )
+    try:
+        result = subprocess.run(['hyprctl', 'eval', lua], capture_output=True, timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    try:
+        lines = probe.read_text(encoding='ascii', errors='replace').splitlines()
+    except OSError:
+        return None
+    if len(lines) != 2:
+        return None
+    return lines[0].strip(), lines[1].strip()
+
+
+def _parse_hyprland_window_line(line):
+    """A state line: 'Mon A:2 100 200' -> ('Mon A:2', (100, 200)); '-' (a hidden window) -> ('', None)."""
+    if line == '-':
+        return '', None
+    ws, x, y = line.rsplit(' ', 2)
+    return ws, (int(x), int(y))
+
+
+def hyprland_workspaces():
+    """The Hyprland workspace names of the overlay and its controls strip, or None when
+    Hyprland/hyprctl can't be asked. A hidden window reports an empty name: both windows must
+    share a workspace, so Host re-checks this now and then and brings the laggard over."""
+    pair = hyprland_window_state()
+    if pair is None:
+        return None
+    return _parse_hyprland_window_line(pair[0])[0], _parse_hyprland_window_line(pair[1])[0]
+
+
+def hyprland_positions():
+    """(overlay (x, y), strip (x, y)) as Hyprland sees them, or None when Hyprland can't be
+    asked or a window is hidden. Qt never hears when the compositor moves a window, so this is
+    how the Host finds out the strip drifted from the overlay's corner."""
+    pair = hyprland_window_state()
+    if pair is None:
+        return None
+    overlay, strip = _parse_hyprland_window_line(pair[0]), _parse_hyprland_window_line(pair[1])
+    if overlay[1] is None or strip[1] is None:
+        return None
+    return overlay[1], strip[1]
+
+
+def hyprland_nudge(match, dx, dy):
+    """Shift one of the overlay windows (by a Lua title pattern) by (dx, dy) through the Lua
+    API, leaving the other where it is. Best effort, like hyprland_move."""
+    if not dx and not dy:
+        return True
+    lua = (
+        'for _, win in ipairs(hl.get_windows()) do '
+        f"if win.title:match('^Keybard ') and win.title:match({_lua_quote(match)}) then "
+        f'hl.dispatch(hl.dsp.window.move({{ x = {dx}, y = {dy}, relative = true, window = win }})) '
+        'end end'
+    )
+    try:
+        result = subprocess.run(['hyprctl', 'eval', lua], capture_output=True, timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        if not getattr(hyprland_nudge, '_warned', False):
+            log.warning('hyprctl is not available; the controls strip cannot be re-anchored here')
+            hyprland_nudge._warned = True
+        return False
+    if result.returncode != 0:
+        text = (result.stderr or result.stdout).decode(errors='replace').strip()
+        if not getattr(hyprland_nudge, '_warned', False):
+            log.warning('Hyprland refused the controls move: %s', text.splitlines()[0][:200] if text else 'unknown error')
+            hyprland_nudge._warned = True
+        return False
+    return True
+
+
+def hyprland_move_window(match, workspace):
+    """Move one of the overlay windows (by a Lua title pattern) to a workspace (by its full
+    name, as hl.get_windows() reports it) through the Lua API. Best effort, like hyprland_move:
+    a machine without hyprctl/Lua must not lose the rest of its behaviour."""
+    lua = (
+        'for _, win in ipairs(hl.get_windows()) do '
+        f"if win.title:match('^Keybard ') and win.title:match({_lua_quote(match)}) then "
+        f'hl.dispatch(hl.dsp.window.move({{ workspace = {_lua_quote(workspace)}, window = win }})) '
+        'end end'
+    )
+    try:
+        result = subprocess.run(['hyprctl', 'eval', lua], capture_output=True, timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        if not getattr(hyprland_move_window, '_warned', False):
+            log.warning('hyprctl is not available; the overlay cannot follow the controls between workspaces here')
+            hyprland_move_window._warned = True
+        return False
+    if result.returncode != 0:
+        text = (result.stderr or result.stdout).decode(errors='replace').strip()
+        if not getattr(hyprland_move_window, '_warned', False):
+            log.warning('Hyprland refused the workspace move: %s', text.splitlines()[0][:200] if text else 'unknown error')
+            hyprland_move_window._warned = True
+        return False
+    return True
+
+
 class DragHandle(QToolButton):
     def __init__(self, surface, parent):
         super().__init__(parent)
         self.surface = surface
         self.offset = None
+        self._last = None
+        self._pending = QPoint(0, 0)
+        self._last_flush = 0.0
+        self._mode = None
         self.setIcon(overlay_control_icon('move'))
         self.setIconSize(QSize(20, 20))
         self.setToolTip('Drag overlay')
@@ -220,20 +429,52 @@ class DragHandle(QToolButton):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
-            target = self.target()
-            if target.windowHandle() and target.windowHandle().startSystemMove():
+            self._last = event.globalPosition().toPoint()
+            self._pending = QPoint(0, 0)
+            self._last_flush = 0.0
+            if hyprland_enabled():
+                # The nofocus click-through rule keeps the compositor from grabbing the surface
+                # for a pointer move, so it is shifted in steps through the Lua API instead.
+                self._mode = 'hyprland'
                 self.offset = None
             else:
-                self.offset = event.globalPosition().toPoint() - target.pos()
+                target = self.target()
+                if target.windowHandle() and target.windowHandle().startSystemMove():
+                    self._mode = 'system'
+                    self.offset = None
+                else:
+                    self._mode = 'offset'
+                    self.offset = event.globalPosition().toPoint() - target.pos()
             event.accept()
 
     def mouseMoveEvent(self, event):
-        if self.offset is not None and event.buttons() & Qt.LeftButton:
+        if not (event.buttons() & Qt.LeftButton):
+            return
+        if self._mode == 'offset':
             self.target().move(event.globalPosition().toPoint() - self.offset)
             event.accept()
+            return
+        if self._mode != 'hyprland':
+            return
+        # Hyprland: ask the compositor to move the surface, in small coalesced steps.
+        delta = event.globalPosition().toPoint() - self._last
+        self._last = event.globalPosition().toPoint()
+        if not (delta.x() or delta.y()):
+            return
+        self._pending += delta
+        now = time.monotonic()
+        if now - self._last_flush >= 0.033:
+            hyprland_move(self._pending.x(), self._pending.y())
+            self._pending = QPoint(0, 0)
+            self._last_flush = now
+        event.accept()
 
     def mouseReleaseEvent(self, event):
+        if self._mode == 'hyprland' and (self._pending.x() or self._pending.y()):
+            hyprland_move(self._pending.x(), self._pending.y())
         self.offset = None
+        self._pending = QPoint(0, 0)
+        self._mode = None
         event.accept()
 
 
@@ -277,12 +518,18 @@ class ResizeHandle(QToolButton):
 
 SCALE_MIN, SCALE_MAX = 50, 150
 
+# Display names for the strip position choices, in menu order (values: state.STRIP_POSITIONS).
+STRIP_POSITION_NAMES = {'Top left': 'topleft', 'Top right': 'topright', 'Center': 'center', 'Bottom left': 'bottomleft', 'Bottom right': 'bottomright'}
+
 
 class OverlayControls(QWidget):
     """A separate input window: the handle moves the overlay while the keyboard passes clicks through."""
-    def __init__(self, surface, open_controls, get_scale=lambda: 100, set_scale=lambda scale, final: None, set_capitals=lambda value: None, set_adaptive=lambda value: None, place=lambda: None, reload=lambda: None, add_settings=lambda menu: None):
+    def __init__(self, surface, open_controls, get_scale=lambda: 100, set_scale=lambda scale, final: None, get_position=lambda: 'topright', get_center_y=lambda: None, set_capitals=lambda value: None, set_adaptive=lambda value: None, place=lambda: None, reload=lambda: None, add_settings=lambda menu: None, quit=lambda: None):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
         self.surface = surface
+        self.get_position = get_position
+        self.get_center_y = get_center_y
+        self.quit = quit
         self.setWindowTitle('Keybard · Overlay controls')
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         prepare_overlay_window(self)
@@ -313,6 +560,7 @@ class OverlayControls(QWidget):
         # Also in the tray menu; here too for desktops without a tray.
         menu.addAction('Place at bottom', place)
         menu.addAction('Reload board layout', reload)
+        menu.addSeparator(); menu.addAction('Quit Keybard Overlay', quit)
         self.more.setMenu(menu)
         buttons = (self.handle, self.resizer, self.refresher, self.collapser, self.more)
         for button in buttons:
@@ -338,6 +586,16 @@ class OverlayControls(QWidget):
         self.collapser.setIcon(overlay_control_icon('expand' if value else 'collapse'))
         self.collapser.setToolTip(label); self.collapser.setAccessibleName(label)
 
+    def closeEvent(self, event):
+        super().closeEvent(event)
+        # Where the tray icon can't be reached (Wayland builds of Qt register no tray icon
+        # at all), the strip is the only window that reaches the Host, so closing it must end
+        # it: without this the overlay keeps running with its only interactive window hidden.
+        # Where a tray can bring the strip back, closing it just hides it, as before.
+        if not tray_is_reachable():
+            self.quit()
+        event.accept()
+
     def showEvent(self, event):
         super().showEvent(event)
         float_window(self)
@@ -350,12 +608,23 @@ class OverlayControls(QWidget):
             self.surface.move(self.x() + self.width() - self.surface.width(), self.y() + self.height() + 4)
 
     def anchor(self):
-        """Where the controls belong: above the overlay's top-right corner, kept on its screen."""
+        """Where the controls belong: at the overlay's chosen position, kept on its screen.
+        Center sits in the open band between the board's finger and thumb clusters (get_center_y),
+        so it does not cover keys; without a board it falls back to a low center."""
         screen = self.surface.screen() or QApplication.primaryScreen()
         if screen is None: return self.pos()  # displays mid-change: stay put until one is back
         area = screen.availableGeometry()
-        return QPoint(max(area.left(), min(self.surface.x() + self.surface.width() - self.width(), area.right() - self.width() + 1)),
-                      max(area.top(), min(self.surface.y() - self.height() - 4, area.bottom() - self.height() + 1)))
+        s, position = self.surface, self.get_position()
+        if position == 'topleft': x, y = s.x(), s.y() - self.height() - 4
+        elif position == 'bottomright': x, y = s.x() + s.width() - self.width(), s.y() + s.height() + 4
+        elif position == 'bottomleft': x, y = s.x(), s.y() + s.height() + 4
+        elif position == 'center':
+            center = self.get_center_y()
+            if center is None: center = s.y() + s.height() * 0.7
+            x, y = s.x() + s.width() // 2 - self.width() // 2, center - self.height() // 2
+        else: x, y = s.x() + s.width() - self.width(), s.y() - self.height() - 4   # topright
+        return QPoint(max(area.left(), min(x, area.right() - self.width() + 1)),
+                      max(area.top(), min(y, area.bottom() - self.height() + 1)))
 
     def reposition(self):
         target = self.anchor()
@@ -421,8 +690,9 @@ class Host(QObject):
         self.place()
         self.build_settings_menus()
         self.controls = OverlayControls(self.surface, self.open_controls,
-            lambda: self.state.config['scale'], self.resize_overlay, self.set_capitals, self.set_adaptive,
-            self.place, lambda: self.command(dict(op='reload')), self.add_settings)
+            lambda: self.state.config['scale'], self.resize_overlay,
+            lambda: self.state.config['stripPosition'], self.strip_center_y, self.set_capitals, self.set_adaptive,
+            self.place, lambda: self.command(dict(op='reload')), self.add_settings, self.app.quit)
         self.controls.capitals.setChecked(self.state.config['capitalAlphas'])
         self.controls.adaptive.setChecked(self.state.config['adaptiveContrast'])
         # Expanding shows the overlay's adapted colors at once rather than at the next sample.
@@ -432,6 +702,7 @@ class Host(QObject):
         self.backdrop_timer = QTimer(self); self.backdrop_timer.timeout.connect(self.sample_backdrop); self.backdrop_timer.start(500)
         # Windows can stack the overlay under ordinary windows despite its always-on-top style; check and fix.
         self.ontop_timer = QTimer(self); self.ontop_timer.timeout.connect(self.keep_overlay); self.ontop_timer.start(1000)
+        self._ws_seen = None    # last (overlay, strip) Hyprland workspace names, for keep_same_workspace
         self.controls.show()
         self.icon_light_background = taskbar_is_light()
         icon = host_icon(self.icon_light_background)
@@ -448,6 +719,11 @@ class Host(QObject):
         self.show_action = QAction('Show overlay', menu, checkable=True, checked=True)
         self.show_action.triggered.connect(lambda value: self.command(dict(op='show', value=value)))
         menu.addAction(self.show_action)
+        # Where a tray exists, closing the strip hides it rather than quitting (the tray is the
+        # way back); where it doesn't, closing quits. This brings a closed strip back.
+        self.show_controls_action = QAction('Show controls strip', menu)
+        self.show_controls_action.triggered.connect(self.show_controls_strip)
+        menu.addAction(self.show_controls_action)
         menu.addSeparator()
         self.add_settings(menu)
         menu.addAction(self.controls.capitals); menu.addAction(self.controls.adaptive)
@@ -514,9 +790,53 @@ class Host(QObject):
         app.aboutToQuit.connect(self.shutdown)
 
     def keep_overlay(self):
-        """Once a second: the controls over the overlay, and both above ordinary windows."""
+        """Once a second: the controls over the overlay, both above ordinary windows, and both
+        in the same Hyprland workspace."""
         ontop.keep_on_top((self.surface, self.controls))
         self.controls.keep_anchored()
+        self.keep_hyprland_anchor()
+        self.keep_same_workspace()
+
+    def keep_same_workspace(self):
+        """Hyprland only: keep the overlay and its controls strip in one workspace. A window
+        menu or hotkey moves just one of them and leaves the other behind, so when the two
+        disagree the side that just moved leads and the other is brought over. The strip is
+        where the user acts, so a first sighting (nothing seen before to compare with) follows
+        the strip. A hidden window (collapsed overlay) reports no workspace and is skipped: it
+        re-maps to the focused workspace, the strip's, on expand."""
+        if not hyprland_enabled(): return
+        pair = hyprland_workspaces()
+        if pair is None:
+            self._ws_seen = None
+            return
+        overlay_ws, strip_ws = pair
+        seen = self._ws_seen
+        self._ws_seen = (overlay_ws, strip_ws)
+        if not (overlay_ws and strip_ws and overlay_ws != strip_ws): return
+        if seen is not None and overlay_ws != seen[0] and strip_ws == seen[1]:
+            hyprland_move_window('controls$', overlay_ws)   # the overlay moved; bring the strip over
+        else:
+            # '.*' for the middle dot: it is two bytes, and a Lua '.' matches one byte.
+            hyprland_move_window('^Keybard .* Overlay$', strip_ws)   # the strip moved: follow it
+        self._ws_seen = None    # re-decide from a clean slate on the next tick
+        self.controls.reposition()
+
+    def keep_hyprland_anchor(self):
+        """Hyprland only: Qt never hears when the compositor moves one of the windows (a window
+        menu, a hotkey, a display change), so pos() can still insist the strip sits at its
+        anchor while Hyprland sees it elsewhere. Measure the strip's offset from the overlay as
+        Hyprland sees it, compare it with the chosen anchor's offset, and nudge the strip (not
+        the overlay) back when they disagree. A grip drag moves both windows together, so its
+        offset never drifts and is never fought."""
+        if not hyprland_enabled() or self.controls.collapsed: return
+        pair = hyprland_positions()
+        if pair is None: return
+        (ox, oy), (sx, sy) = pair
+        s = self.surface
+        anchor = self.controls.anchor()
+        want = (anchor.x() - s.x(), anchor.y() - s.y())
+        if abs(sx - ox - want[0]) > 2 or abs(sy - oy - want[1]) > 2:
+            hyprland_nudge('controls$', want[0] - (sx - ox), want[1] - (sy - oy))
 
     def shown_board(self):
         return self.boards.get(self.follower.shown)
@@ -638,6 +958,8 @@ class Host(QObject):
             self.ball_menus[side] = (menu, actions)
         self.pointing_menu.aboutToShow.connect(self.sync_balls)
         self.sync_balls()
+        # Where the controls strip sits over the overlay window.
+        self.strip_menu, self.strip_actions = choices('Strip position', tuple(STRIP_POSITION_NAMES), self.set_strip_position)
 
     def sync_balls(self):
         """Show a ball choice for each hand of the board on show that has a trackball, checked at its ball."""
@@ -660,8 +982,36 @@ class Host(QObject):
     def add_settings(self, menu):
         menu.addMenu(self.board_menu)
         menu.addSeparator()
-        for item in (self.style_menu, self.halo_action, self.colors_action, self.highlight_menu, self.held_action, self.hands_menu, self.pointing_menu):
+        for item in (self.style_menu, self.halo_action, self.colors_action, self.highlight_menu, self.held_action, self.hands_menu, self.pointing_menu, self.strip_menu):
             menu.addAction(item) if isinstance(item, QAction) else menu.addMenu(item)
+
+    def set_strip_position(self, name):
+        self.set_flag('stripPosition', STRIP_POSITION_NAMES[name])
+        self.controls.reposition()
+
+    def strip_center_y(self):
+        """The overlay's y where a centered strip can sit in the open band between the board's
+        finger cluster and its thumb cluster, without covering keys. None when the board is
+        unknown or all its keys sit on one side of the split, in which case the anchor falls
+        back to a fixed low center. Keybard's own split: the thumb cluster is layout.y >= 5.
+        The page's viewBox (OverlaySurface.tsx) is -4 -4 (w*40+8) (h*40+8) over the keys in
+        view, meet-centered, so the band's center maps through the same scale and padding."""
+        board = self.state.board
+        layout = list(board['keylayout'].values()) if board else []
+        if not layout: return None
+        hands = self.state.config['hands']
+        if hands != 'Both': layout = [k for k in layout if (k['row'] < 5) == (hands == 'Left')]
+        if not layout: return None
+        finger = [k for k in layout if k['y'] < 5]
+        thumb = [k for k in layout if k['y'] >= 5]
+        if not finger or not thumb: return None
+        s = self.surface
+        view_w = (max(k['x'] + k['w'] for k in layout) - min(k['x'] for k in layout)) * 40 + 8
+        view_h = (max(k['y'] + k['h'] for k in layout) - min(k['y'] for k in layout)) * 40 + 8
+        scale = min(s.width() / view_w, s.height() / view_h)
+        mid = (max(k['y'] + k['h'] for k in finger) + min(k['y'] for k in thumb)) / 2
+        y_min = min(k['y'] for k in layout)
+        return s.y() + (s.height() - view_h * scale) / 2 + (mid - y_min) * 40 * scale
 
     def open_colors(self):
         """The color setup panel, beside the overlay's controls."""
@@ -723,6 +1073,7 @@ class Host(QObject):
         for name, key in (('pointing_show_action', 'showPointing'), ('pointing_pills_action', 'pointingPills')):
             action = getattr(self, name, None)
             if action is not None: action.setChecked(config[key])
+        for name, action in getattr(self, 'strip_actions', {}).items(): action.setChecked(STRIP_POSITION_NAMES[name] == config.get('stripPosition', 'topright'))
 
     def sample_backdrop(self):
         """Adaptive contrast: send the overlay what's on screen under it; tell it to stop when off."""
@@ -758,6 +1109,12 @@ class Host(QObject):
         self.size_surface()
         area = (self.surface.screen() or self.app.primaryScreen()).availableGeometry()
         self.surface.move(area.x() + (area.width() - self.surface.width()) // 2, area.bottom() - self.surface.height() - 25)
+
+    def show_controls_strip(self):
+        """Bring back a controls strip that was hidden by closing it: on a desktop with a tray,
+        closing hides rather than quits (the tray is the way back), and this is that way back."""
+        self.controls.show()
+        self.controls.reposition()
 
     # The reader class for each board; tests swap in a fake.
     Worker = DeviceWorker
@@ -1086,6 +1443,7 @@ class Host(QObject):
             with self.state.lock: self.state.pressed = []
             self.pointing_idle = None  # pointing may have been turned on: send the next report whatever it is
             self.size_surface()
+            self.controls.reposition()   # the strip's position, or its anchor with the new size, may have changed
         elif op == 'show':
             if value['value']: self.controls.set_collapsed(False)
             self.state.visible = value['value']; self.surface.setVisible(value['value']); self.show_action.setChecked(value['value']); self.controls.setVisible(value['value'])
@@ -1416,6 +1774,15 @@ def main():
     state = HostState(args.settings or folder / 'preferences.json')
     set_log_file(folder / 'overlay.log')
     log(f'Keybard Overlay started: {build_label(build_info())}')
+    if sys.platform.startswith('linux') and os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):
+        # Hyprland ignores the empty input region Qt sets for WindowTransparentForInput on
+        # top-level windows (hyprwm/Hyprland#11834), so click-through needs a no-focus rule.
+        log('Hyprland detected: to let clicks pass through the overlay, add this to the Hyprland '
+            'config and reload it:  windowrule = nofocus, title:^(Keybard \u00b7 Overlay)$')
+        log('With any Glassy option on (Appearance > Glassy bar/dock/windows) the compositor '
+            'backdrop-blurs the desktop through the transparent overlay; keep it clear with: '
+            'windowrule = noblur, title:^(Keybard \u00b7 Overlay)$ and windowrule = noblur, '
+            'title:^(Keybard \u00b7 Overlay controls)$')
     host = Host(app, args.assets, state, args.port, args.allow_origin, args.paranoid, page, log_app_rules=args.log_app_rules, only_boards=args.only_board)
     host.keybard_url = args.keybard_url
     if args.show_pointing: state.config['showPointing'] = True
