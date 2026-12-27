@@ -30,15 +30,13 @@ export const RING_OUT_EXIT: TesterExitKey = {
 /** The tester's exit keys: the same on every board and keymap. */
 export const findTesterExitKey = (): TesterExitKey => RING_OUT_EXIT;
 
-export const isExitHeld = (exit: TesterExitKey, pressed: (row: number, col: number) => boolean) =>
-    exit.keys.some((k) => pressed(k.row, k.col));
-
 /**
- * The exit hold, one call per drawn frame. A hold counts only while the tester
- * is live (reading while Keybard is in front of you) and only for a press that
- * started after the fresh reading taken on opening or on coming back: an Esc
- * already down in that reading (held when focus left, or pressed while away)
- * has to go up and down again. Going away (live false) ends any hold.
+ * The exit hold of one exit key, one call per drawn frame. A hold counts only
+ * while the tester is live (reading while Keybard is in front of you) and only
+ * for a press that started after the fresh reading taken on opening or on
+ * coming back: a key already down in that reading (held when focus left, or
+ * pressed while away) has to go up and down again. Going away (live false)
+ * ends any hold.
  */
 export class ExitHold {
     private armed = false;
@@ -51,12 +49,12 @@ export class ExitHold {
     }
 
     /**
-     * `held`: every exit switch is down; `anyDown`: at least one is. `sync`
-     * numbers the fresh reading (TesterEngine.syncs) and `downAtSync` says
-     * whether any exit switch was down in it. Returns the ms left in the hold
-     * (0 = close now), or null when there is no hold.
+     * `down`: the exit key is down. `sync` numbers the fresh reading
+     * (TesterEngine.syncs) and `downAtSync` says whether the key was down in
+     * it. Returns the ms left in the hold (0 = close now), or null when there
+     * is no hold.
      */
-    update(live: boolean, held: boolean, anyDown: boolean, now: number, sync = 0, downAtSync = true): number | null {
+    update(live: boolean, down: boolean, now: number, sync = 0, downAtSync = true): number | null {
         if (sync !== this.sync) {
             this.sync = sync;
             this.armed = !downAtSync;
@@ -70,16 +68,49 @@ export class ExitHold {
             this.start = null;
             return null;
         }
-        if (!anyDown) {
+        if (!down) {
             this.armed = true;
             this.start = null;
             return null;
         }
-        if (!held || !this.armed) {
+        if (!this.armed) {
             this.start = null;
             return null;
         }
         if (this.start === null) this.start = now;
         return Math.max(0, EXIT_HOLD_MS - (now - this.start));
+    }
+}
+
+const isDownIn = (rows: ArrayLike<number>, { row, col }: MatrixPos) => (((rows[row] ?? 0) >> col) & 1) === 1;
+
+/**
+ * The tester's exit hold over all its exit keys, each armed on its own: a key
+ * down in the fresh reading blocks only itself, so the other one still closes
+ * the tester. MatrixTester calls update once per drawn frame.
+ */
+export class ExitHolds {
+    private readonly holds: ExitHold[];
+
+    constructor(private readonly exit: TesterExitKey) {
+        this.holds = exit.keys.map(() => new ExitHold());
+    }
+
+    reset(): void {
+        for (const hold of this.holds) hold.reset();
+    }
+
+    /**
+     * `current` and `baseline` are the matrix rows now and in the fresh reading
+     * numbered `sync` (TesterEngine.current, .baseline, .syncs). Returns the key
+     * being held and the ms left (0 = close now), or null when no key is held.
+     */
+    update(live: boolean, current: ArrayLike<number>, baseline: ArrayLike<number>, now: number, sync: number): { key: MatrixPos; left: number } | null {
+        let result: { key: MatrixPos; left: number } | null = null;
+        this.exit.keys.forEach((key, i) => {
+            const left = this.holds[i].update(live, isDownIn(current, key), now, sync, isDownIn(baseline, key));
+            if (left !== null && (result === null || left < result.left)) result = { key, left };
+        });
+        return result;
     }
 }

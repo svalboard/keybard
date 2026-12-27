@@ -6,10 +6,14 @@ import { describe, expect, it } from 'vitest';
 // keyLabel() (src/utils/key-text.ts). UI code must not make its own key text by
 // keeping one line of a two-line legend or stripping "KC_" from a QMK name: that
 // is how Mouse 1 came to read "1" and German keys lost their layout letters.
-const ROOTS = ['src/layout', 'src/components', 'src/pages'];
+const ROOTS = ['src/layout', 'src/components', 'src/pages', 'src/features'];
 
-/** Files allowed to split or strip, each with the reason. Empty: none needs to. */
-const ALLOWED: Record<string, string> = {};
+/** Files allowed to split or strip, each with the reason. */
+const ALLOWED: Record<string, string> = {
+    // It draws the key's label as SVG <text>, one element per line; its name in
+    // words (the <title>) comes from keyLabel (SurfaceKey.name).
+    'src/features/trainer/OverlaySurface.tsx': 'splits the drawn label into SVG text lines',
+};
 
 const PATTERNS: [RegExp, string][] = [
     [/\.split\(\s*(['"])\\n\1\s*\)/, 'splits a key legend into lines'],

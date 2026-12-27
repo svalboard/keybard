@@ -1,5 +1,6 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetNewCombos } from '../../src/utils/combo-edit';
 import { ChangesProvider, useChanges } from '@/contexts/ChangesContext';
 import MacroEditor from '@/layout/SecondarySidebar/components/BindingEditor/MacroEditor';
 import ComboEditor from '@/layout/SecondarySidebar/components/BindingEditor/ComboEditor';
@@ -31,6 +32,7 @@ function Capture() { changes = useChanges(); return null; }
 
 describe('editing side effects', () => {
     beforeEach(() => {
+        forgetNewCombos();
         vi.clearAllMocks();
         state.binding.selectedTarget = null;
         state.board = {
@@ -69,8 +71,8 @@ describe('editing side effects', () => {
         const written = (state.service.updateCombo.mock.calls.at(-1) as unknown as [any, number])[0].combos[0];
         expect(written.options & ComboOptions.ENABLED).toBe(0);
     });
-    it('a combo turns on when its second key completes it, and the board gets it on', async () => {
-        state.board.combos = [{ cmbid: 0, keys: ['KC_NO', 'KC_A', 'KC_NO', 'KC_NO'], output: 'KC_ESC', options: 50 }];
+    it('a combo that is on reaches the board on once its second key completes it', async () => {
+        state.board.combos = [{ cmbid: 0, keys: ['KC_NO', 'KC_A', 'KC_NO', 'KC_NO'], output: 'KC_ESC', options: ComboOptions.ENABLED | 50 }];
         const view = render(<ChangesProvider><Capture /><ComboEditor /></ChangesProvider>);
         await act(async () => { fireEvent.click(view.getAllByText('Drop on slot 3')[0]); });
         expect(state.setKeyboard.mock.calls.at(-1)![0].combos[0].options).toBe(ComboOptions.ENABLED | 50);
@@ -79,6 +81,26 @@ describe('editing side effects', () => {
         expect(written.options).toBe(ComboOptions.ENABLED | 50);
         // The firmware stops at the first blank key, so the keys go to the front.
         expect(written.keys).toEqual(['KC_A', 'KC_J', 'KC_NO', 'KC_NO']);
+    });
+    it('a new combo built over several drops turns on when complete, on the board too', async () => {
+        state.board.combos = [{ cmbid: 0, keys: ['KC_NO', 'KC_NO', 'KC_NO', 'KC_NO'], output: 'KC_NO', options: 0 }];
+        let view = render(<ChangesProvider><Capture /><ComboEditor /></ChangesProvider>);
+        for (const slot of [0, 4, 1]) {
+            await act(async () => { fireEvent.click(view.getAllByText(`Drop on slot ${slot}`)[0]); });
+            state.board = { ...state.board, combos: [state.setKeyboard.mock.calls.at(-1)![0].combos[0]] };
+            view.unmount();
+            view = render(<ChangesProvider><Capture /><ComboEditor /></ChangesProvider>);
+        }
+        expect(state.board.combos[0].options & ComboOptions.ENABLED).toBe(ComboOptions.ENABLED);
+    });
+    it('a combo turned off, with a key trashed, stays off when a key is dropped back in', async () => {
+        state.board.combos = [{ cmbid: 0, keys: ['KC_A', 'KC_NO', 'KC_NO', 'KC_NO'], output: 'KC_ESC', options: 50 }];
+        const view = render(<ChangesProvider><Capture /><ComboEditor /></ChangesProvider>);
+        await act(async () => { fireEvent.click(view.getAllByText('Drop on slot 1')[0]); });
+        expect(state.setKeyboard.mock.calls.at(-1)![0].combos[0].options).toBe(50);
+        await act(async () => { expect(await changes.commit()).toBe(true); });
+        const written = (state.service.updateCombo.mock.calls.at(-1) as unknown as [any, number])[0].combos[0];
+        expect(written.options).toBe(50);
     });
     it('a key dropped into a combo that was turned off leaves it off', async () => {
         state.board.combos = [{ cmbid: 0, keys: ['KC_A', 'KC_B', 'KC_NO', 'KC_NO'], output: 'KC_ESC', options: 0 }];

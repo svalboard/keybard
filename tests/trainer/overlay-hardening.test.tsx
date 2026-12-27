@@ -40,7 +40,7 @@ describe('Capital letters', () => {
     });
 
     it('applies to plain text labels as well as legends', () => {
-        const keys = [{ id: 1, x: 0, y: 0, w: 1, h: 1, label: 'a', code: 4, layer: 0, hand: 'Left' }];
+        const keys = [{ id: 1, x: 0, y: 0, w: 1, h: 1, label: 'a', name: 'A', code: 4, layer: 0, hand: 'Left' }];
         const { container } = render(<OverlaySurface keys={keys} appearance={DEFAULTS.appearance} changed={new Set()} held={new Set()}
             hidden={new Set()} effect="Off" duration={150} capitals />);
         const text = container.querySelector('text')!;

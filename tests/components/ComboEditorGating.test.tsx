@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BindingEditorContainer from '@/layout/SecondarySidebar/components/BindingEditor/BindingEditorContainer';
 import CombosPanel from '@/layout/SecondarySidebar/Panels/CombosPanel';
-import { ComboOptions } from '@/types/keyboard.types';
+import { ComboOptions, type ComboEntry } from '@/types/keyboard.types';
+import { forgetNewCombos, settleCombo } from '@/utils/combo-edit';
 
 // A half-made combo stays off and says what it needs; the on/off switch and the
 // clear button work from the keyboard, since a broken Mouse 1 can't click them.
@@ -53,13 +54,33 @@ describe('a half-made combo in the editor', () => {
         ['sidebar', { inline: true, bar: true }],
     ] as const)('says what it needs (%s %o)', (mode, props) => {
         state.layout.layoutMode = mode;
-        setBoard(['KC_BTN1', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_NO', 0);
+        // A blank slot: a new combo, which turns on once it is complete.
+        setBoard(['KC_NO', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_NO', 0);
         const view = render(<BindingEditorContainer {...props} />);
         expect(screen.getByRole('status')).toHaveTextContent(NOTE);
         // Complete, the line goes away.
         setBoard(['KC_BTN3', 'KC_BTN1', 'KC_NO', 'KC_NO'], 'KC_PSCR', ON);
         view.rerender(<BindingEditorContainer {...props} />);
         expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    });
+
+    it('one half-made and off, not new in this session, does not say it turns on', () => {
+        setBoard(['KC_BTN1', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_PSCR', 0);
+        render(<BindingEditorContainer inline compact />);
+        expect(screen.getByRole('status')).toHaveTextContent('Needs two keys and an output.');
+    });
+
+    it('says it turns on only while the slot holds the new combo Keybard is building', () => {
+        forgetNewCombos();
+        const blank = { cmbid: 0, keys: ['KC_NO', 'KC_NO', 'KC_NO', 'KC_NO'], output: 'KC_NO', options: 0 } as ComboEntry;
+        const built = settleCombo(blank, { ...blank, keys: ['KC_A', 'KC_NO', 'KC_NO', 'KC_NO'] }, 0);
+        state.board = { combos: [built] };
+        const view = render(<BindingEditorContainer inline compact />);
+        expect(screen.getByRole('status')).toHaveTextContent(NOTE);
+        // Undo, Discard or an import put an old combo back, then a key was cleared: not new.
+        setBoard(['KC_J', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_X', 0);
+        view.rerender(<BindingEditorContainer inline compact />);
+        expect(screen.getByRole('status')).toHaveTextContent('Needs two keys and an output.');
     });
 
     it('can not be turned on', () => {

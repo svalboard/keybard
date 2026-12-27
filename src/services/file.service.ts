@@ -14,6 +14,7 @@ import { NOT_LAYOUT_VALUES } from "../utils/touchpad-tuning";
 import { appLayersEnabledFromSvil, appRulesFromSvil, appRulesToSvil } from "./app-rules";
 import { ruleKey } from "../utils/app-rule-keys";
 import { hasLeaderFallback, SVIL_LEADER_FALLBACK_KEY, turnOffEmptyLeaders } from "@/constants/leader-fallback";
+import { isComboComplete } from "@/utils/combo-edit";
 
 // Default template for KBINFO if needed (simplified from SVALBOARD)
 const DEFAULT_KB_INFO: any = {
@@ -357,7 +358,8 @@ export class FileService {
         const combos = (kbinfo.combos || []).map((c: any) => {
             const opts = (c.options ?? 0) >>> 0;
             return {
-                on: (opts & ComboOptions.ENABLED) !== 0,
+                // An incomplete combo is off on the board, whatever its bit says.
+                on: (opts & ComboOptions.ENABLED) !== 0 && isComboComplete(c),
                 keys: (c.keys || []).map((k: any) => typeof k === 'string' ? k : keyService.stringify(k)),
                 output: typeof c.output === 'string' ? c.output : keyService.stringify(c.output || 0),
                 combo_term: opts & 0x7FFF,

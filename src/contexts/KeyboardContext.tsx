@@ -1,3 +1,4 @@
+import { forgetNewCombos } from "@/utils/combo-edit";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { KeyboardService, keyboardService } from "../services/keyboard.service";
 import { svalService } from "../services/sval.service";
@@ -316,6 +317,7 @@ export const KeyboardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 // Firmware that stores them: only the board's names, never Keybard's.
                 if (!boardStoresComboNames(loadedInfo)) loadedInfo.cosmetic = keptNames(loadedInfo).cosmetic;
                 loadedLayoutRef.current = loadedInfo;
+                forgetNewCombos(); // a combo is new only while this board's session builds it
                 setKeyboard(loadedInfo);
                 setBoardLoad((n) => n + 1);
                 setConnectionState("connected");
@@ -373,6 +375,7 @@ export const KeyboardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             setConnectionError(null);
             setConnectionFirmware(null);
             setConnectionState("offline");
+            forgetNewCombos();
             setKeyboard(kbinfo);
             // Store original state for revert functionality
             setOriginalKeyboard(structuredClone(kbinfo));

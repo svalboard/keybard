@@ -78,5 +78,13 @@ describe('binding persistence through the actual changes provider', () => {
         await act(async () => { await result.current.changes.commit(); });
         expect(service.updateMacros).toHaveBeenCalledWith({ macros: [original, unrelated] });
     });
-
+    it('a combo left incomplete (cleared, undone) is off in Keybard and on the board', async () => {
+        keyboardContext.keyboard = { combos: [{ cmbid: 0, keys: ['KC_J', 'KC_K', 'KC_NO', 'KC_NO'], output: 'KC_ESC', options: 0x8000 }] };
+        const { result } = setup();
+        const cleared = { combos: [{ cmbid: 0, keys: ['KC_NO', 'KC_NO', 'KC_NO', 'KC_NO'], output: 'KC_NO', options: 0x8000 }] } as unknown as KeyboardInfo;
+        await act(() => result.current.persist(cleared, 'combo', 0));
+        expect(keyboardContext.setKeyboard.mock.calls.at(-1)![0].combos[0].options).toBe(0);
+        await act(async () => { await result.current.changes.commit(); });
+        expect((service.updateCombo.mock.calls.at(-1) as unknown as [KeyboardInfo, number])[0].combos![0].options).toBe(0);
+    });
 });

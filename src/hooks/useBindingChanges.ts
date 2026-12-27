@@ -1,8 +1,8 @@
 import { useChanges } from "@/contexts/ChangesContext";
 import { useKeyboard } from "@/contexts/KeyboardContext";
 import { keyboardService } from "@/services/keyboard.service";
-import type { ComboEntry, KeyboardInfo } from "@/types/keyboard.types";
-import { settleCombo, withComboForBoard } from "@/utils/combo-edit";
+import type { KeyboardInfo } from "@/types/keyboard.types";
+import { offIfIncomplete, withComboForBoard } from "@/utils/combo-edit";
 
 export type BindingKind = "combo" | "tapdance" | "macro" | "override" | "altrepeat" | "leader";
 const fields = { combo: "combos", tapdance: "tapdances", macro: "macros", override: "key_overrides", altrepeat: "alt_repeat_keys", leader: "leaders" } as const;
@@ -15,13 +15,13 @@ export function useBindingChanges() {
         const field = fields[kind];
         const oldEntry = previous?.[field]?.[index];
         if (kind === "combo" && keyboard.combos?.[index]) {
-            // Every combo edit made in Keybard (keys, output, on/off, clear, undo) is
-            // settled: a half-made combo is off, and the board holds it inert.
+            // Keybard's combo is what the board holds: one left incomplete (keys
+            // cleared, undo, the clear button) is off here and on the board.
             const entry = keyboard.combos[index];
-            const settled = settleCombo(oldEntry as ComboEntry | undefined, { ...entry });
-            if (settled.options !== entry.options) {
+            const shown = offIfIncomplete(entry);
+            if (shown !== entry) {
                 const combos = [...keyboard.combos];
-                combos[index] = settled;
+                combos[index] = shown;
                 keyboard = { ...keyboard, combos };
                 setKeyboard(keyboard);
             }

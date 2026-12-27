@@ -11,6 +11,7 @@ import { FragmentComposerService } from './fragment-composer.service';
 import { KleService } from './kle.service';
 import { getClosestPresetColor } from '../utils/color-conversion';
 import { sameCombo } from '../utils/combo-names';
+import { comboBoardShape, comboForBoard } from '../utils/combo-edit';
 import { boardMenuRefs, migrateCustomValues, type SettingReplacement } from './settings-migrate';
 import { customValueLabel, qmkSettingLabel } from '../utils/setting-labels';
 import { LEADER_TIMEOUT_QSID, VARIABLE_LIMITS, ZERO_REPLACED_SETTINGS, ZERO_SETTINGS_RELEASE } from '../constants/qmk-settings';
@@ -182,6 +183,18 @@ export function prepareImport(fromFile: KeyboardInfo, current?: KeyboardInfo): I
         (next as any)[field] = Array.from({ length: Math.max(current[field]?.length ?? 0, incoming.length) }, (_, index) => incoming[index] ?? current[field]?.[index]);
     }
     file = { ...file, ...bounded };
+    // Keybard's combos are what the board will hold: a file's combo that differs is
+    // shown as written (an incomplete one off), and one the board already holds as
+    // the board has it, so the import neither writes nor shows anything else.
+    if (bounded.combos && next.combos) {
+        const code = (k: unknown) => typeof k === 'string' ? keyService.parse(k) : Number(k ?? 0);
+        const shape = (c: Parameters<typeof comboForBoard>[0], written: boolean) => JSON.stringify(comboBoardShape(c, code, written));
+        next.combos = next.combos.map((entry, i) => {
+            if (!entry || i >= bounded.combos!.length) return entry;
+            const onBoard = current.combos?.[i];
+            return onBoard && shape(entry, true) === shape(onBoard, false) ? onBoard : comboForBoard(entry);
+        });
+    }
     // The Leader fallback (an enabled entry with no sequence): one per board, and
     // only on firmware that has it; older firmware would make plain Leader type it.
     if (next.leaders) {

@@ -11,7 +11,7 @@ import { useBindingChanges } from "@/hooks/useBindingChanges";
 import EditorKey from "./EditorKey";
 import { BAR_KEY_PX, BAR_KEY_SIZE, BAR_KEY_VARIANT, BarEnd, BarRow, BarSep, BarSlot } from "./EditorBar";
 import { ComboEntry, ComboOptions } from "@/types/keyboard.types";
-import { isComboComplete, settleCombo } from "@/utils/combo-edit";
+import { isBlankCombo, isComboComplete, isNewCombo, settleCombo } from "@/utils/combo-edit";
 import { COMBO_INPUT_REFUSED_EVENT, announceComboInputRefusal, comboInputRefusal } from "@/constants/leader-fallback";
 
 interface ComboEditorProps {
@@ -106,7 +106,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
                 else combo.output = sourceVal;
 
                 combo.keys = newKeys;
-                combos[itemToEdit] = settleCombo(combos[itemToEdit], combo);
+                combos[itemToEdit] = settleCombo(combos[itemToEdit], combo, itemToEdit);
             }
             const updatedKeyboard = { ...keyboard, combos };
             setKeyboard(updatedKeyboard);
@@ -128,7 +128,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
                 } else {
                     combo.output = item.keycode;
                 }
-                combos[itemToEdit] = settleCombo(combos[itemToEdit], combo);
+                combos[itemToEdit] = settleCombo(combos[itemToEdit], combo, itemToEdit);
             }
             const updatedKeyboard = { ...keyboard, combos };
             setKeyboard(updatedKeyboard);
@@ -148,7 +148,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
             } else {
                 combo.output = keycode;
             }
-            combos[itemToEdit] = settleCombo(combos[itemToEdit], combo);
+            combos[itemToEdit] = settleCombo(combos[itemToEdit], combo, itemToEdit);
         }
         const updatedKeyboard = { ...keyboard, combos };
         setKeyboard(updatedKeyboard);
@@ -194,10 +194,12 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
     if (!currCombo) return <div className="p-5">Combo entry not found</div>;
 
     // A combo runs only with two keys and an output; until then the board holds it off.
-    // (One loaded already on with fewer keys stays as it was until it is edited.)
+    // A new one turns on once it is complete. (One loaded already on with fewer keys
+    // stays as it was until it is edited.)
+    const turnsOn = (currCombo.options & ComboOptions.ENABLED) === 0 && (isBlankCombo(currCombo) || isNewCombo(itemToEdit!, currCombo));
     const incompleteNote = isComboComplete(currCombo) ? null : (
         <p role="status" data-combo-incomplete="" className="text-xs font-medium text-kb-ink">
-            {(currCombo.options & ComboOptions.ENABLED) !== 0 ? "Needs two keys and an output." : "Turns on with two keys and an output."}
+            {turnsOn ? "Turns on with two keys and an output." : "Needs two keys and an output."}
         </p>
     );
 

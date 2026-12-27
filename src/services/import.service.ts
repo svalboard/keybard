@@ -2,6 +2,7 @@ import { KeyboardInfo } from "../types/keyboard.types";
 import { PendingChange } from "./changes.service";
 import { customValueService } from "./custom-value.service";
 import { boardStoresComboNames } from "@/utils/combo-name-storage";
+import { comboBoardShape, withComboForBoard } from "@/utils/combo-edit";
 import { LabelService } from "./label.service";
 import { usbInstance } from "./usb.service";
 import { keyService } from "./key.service";
@@ -22,7 +23,8 @@ const kc = (value: unknown): number => typeof value === "string" ? keyService.pa
  * don't matter.
  */
 const canonical: Record<string, (entry: any) => unknown> = {
-    combos: c => [[0, 1, 2, 3].map(i => kc(c.keys?.[i] ?? 0)), kc(c.output), (c.options ?? 0) >>> 0],
+    // As written (comboForBoard): keys moved to the front, an incomplete combo off.
+    combos: c => comboBoardShape(c, kc),
     // Every tap dance write turns it on, so `enabled` isn't compared. The board's terms are
     // read as stored (an unused slot reads 0) and a file's unusable term loads as 200: an
     // unusable term compares as the 200 a file holds in its place, so neither is a change.
@@ -33,10 +35,16 @@ const canonical: Record<string, (entry: any) => unknown> = {
     leaders: l => [(l.sequence ?? []).map(kc).filter((k: number) => k !== 0), kc(l.output), l.options || 0],
 };
 
+/** The board's own entry, where it is read differently from what is written. */
+const asOnBoard: Partial<Record<keyof typeof canonical, (entry: any) => unknown>> = {
+    // As stored: a gap between keys or an incomplete combo left on is a difference to repair.
+    combos: c => comboBoardShape(c, kc, false),
+};
+
 /** Whether a table entry from the file would change the board's entry. */
 export function entryChanged(table: keyof typeof canonical, next: unknown, current: unknown): boolean {
     if (next === undefined || current === undefined) return next !== current;
-    return JSON.stringify(canonical[table](next)) !== JSON.stringify(canonical[table](current));
+    return JSON.stringify(canonical[table](next)) !== JSON.stringify((asOnBoard[table] ?? canonical[table])(current));
 }
 
 export class ImportService {
@@ -130,7 +138,7 @@ export class ImportService {
                     await queue(
                         `Update Combo ${idx}`,
                         async () => {
-                            await services.keyboardService.updateCombo(newKb, idx);
+                            await services.keyboardService.updateCombo(withComboForBoard(newKb, idx), idx);
                         },
                         { type: "combo", comboId: idx, writeKey: `combo:${idx}` }
                     );

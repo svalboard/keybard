@@ -4,7 +4,7 @@ import type { Appearance, Preferences } from './core';
 import { haloColor } from './core';
 import { DualLegendFace } from '@/components/DualLegendFace';
 import { KEY_BAND_PX, DIAGONAL_INSET_PX, planLegends, type DualLegend } from '@/lib/shiftedLegends';
-export interface SurfaceKey { id: number; x: number; y: number; w: number; h: number; label: string; code: number; layer: number; hand: string; legend?: { keycode: string; keyContents?: KeyContent; displayLabel: string; topLabel: string; bottomStr: string; dual?: DualLegend } }
+export interface SurfaceKey { id: number; x: number; y: number; w: number; h: number; label: string; /** The key in words (keyLabel), for its tooltip. */ name: string; code: number; layer: number; hand: string; legend?: { keycode: string; keyContents?: KeyContent; displayLabel: string; topLabel: string; bottomStr: string; dual?: DualLegend } }
 interface Props { keys: SurfaceKey[]; appearance: Appearance; changed: Set<number>; held: Set<number>; effect: Preferences['effect']; duration: number; hidden: Set<number>; target?: number; onSelect?: (id: number) => void; capitals?: boolean; keyAppearance?: Map<number, Appearance> }
 /** A legend that is one letter or digit: drawn larger, and in capitals when asked. */
 const SINGLE_ALNUM = /^[\p{L}\p{N}]$/u;
@@ -25,7 +25,7 @@ export function OverlaySurface({ keys, appearance, changed, held, effect, durati
             const label = hidden.has(k.id) ? '·' : k.label;
             const lines = label.split('\n').slice(0, 3);
             return <g key={k.id} data-key-id={k.id} transform={`translate(${(k.x - minX) * 40} ${(k.y - minY) * 40})`} onClick={() => onSelect?.(k.id)}>
-                <title>{`${k.hand} · ${k.label.split('\n').join(' / ')} · layer ${k.layer}`}</title>
+                <title>{`${k.hand} · ${k.name} · layer ${k.layer}`}</title>
                 {/* The halo also traces the outline, in the contrasting color, so keys stay visible on any background. */}
                 {a.halo && a.width > 0 && <rect width={k.w * 40 - 3} height={k.h * 40 - 3} rx="6" fill="none"
                     stroke={haloColor(a.outline)} strokeWidth={a.width + 2} strokeOpacity={.55 * a.outlineAlpha / 100} />}
