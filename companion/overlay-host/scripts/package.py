@@ -43,7 +43,7 @@ def package():
                 if path.is_file() and '__pycache__' not in path.parts:
                     archive.write(path, Path('KeybardOverlay') / path.relative_to(HOST))
         archive.writestr('KeybardOverlay/keybard_host/build.json', build_json())
-        for name in ('Start-Windows.cmd', 'Start-Paranoid.cmd', 'Open-Paranoid.cmd', 'README.md', 'RELEASE-NOTES.md', 'requirements.txt'):
+        for name in ('Start-Windows.cmd', 'Start-Paranoid.cmd', 'Open-Paranoid.cmd', 'README.md', 'RELEASE-NOTES.md', 'requirements.txt', 'toggle.py'):
             archive.write(HOST / name, Path('KeybardOverlay') / name)
         # Linux and macOS scripts: LF line endings and the executable bit, whatever the build machine is.
         for source, name in ((HOST / 'start-linux.sh', 'start-linux.sh'), (HOST / 'start-macos.sh', 'start-macos.sh'),
