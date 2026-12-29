@@ -23,11 +23,13 @@ EFFECTS = {'Off': dict(effect='Off'), 'Flash': dict(effect='Quick flash', durati
 # layoutId 'auto': Key legends follow the computer's layout (osLayout in the snapshot).
 DEFAULTS = dict(layoutId='auto', appearance=dict(PRESETS['Outline only']),
     effect='Short fade', duration=150, scale=100, hands='Both', highlightPressed=True, manualDefault=1,
-    capitalAlphas=False, adaptiveContrast=False,
+    capitalAlphas=False, adaptiveContrast=False, stripPosition='topright',
     # Keybard's Shifted Key Symbols and AltGr Symbols settings (same defaults); Keybard sends them with layoutId.
     shiftedLegends=True, altgrLegends=False,
     # Pointing devices in the overlay: drawn devices off, the sniper and boost pills on.
     showPointing=False, pointingPills=True)
+# Where the controls strip sits relative to the overlay window.
+STRIP_POSITIONS = ('topleft', 'topright', 'center', 'bottomleft', 'bottomright')
 # Settings that earlier test builds saved and this Host no longer has; dropped when read.
 RETIRED = frozenset({'cursorMultiplier'})
 
@@ -106,6 +108,9 @@ def validate_config(value):
             result[key] = val
         elif key in ('highlightPressed', 'capitalAlphas', 'adaptiveContrast', 'showPointing', 'pointingPills', 'shiftedLegends', 'altgrLegends'):
             if type(val) is not bool: raise ValueError('Invalid on/off preference')
+            result[key] = val
+        elif key == 'stripPosition':
+            if val not in STRIP_POSITIONS: raise ValueError('Invalid strip position')
             result[key] = val
         elif val not in dict(effect=('Off', 'Quick flash', 'Short fade'), hands=('Both', 'Left', 'Right'))[key]:
             raise ValueError('Invalid option')
