@@ -68,11 +68,11 @@ afterEach(() => {
 });
 
 describe("theme preference helpers", () => {
-    it("normalizes unknown values to the branch default (light)", () => {
-        expect(DEFAULT_THEME_PREF).toBe("light");
-        expect(normalizeThemePref(undefined)).toBe("light");
-        expect(normalizeThemePref("purple")).toBe("light");
-        expect(normalizeThemePref(true)).toBe("light");
+    it("normalizes unknown values to the branch default (system)", () => {
+        expect(DEFAULT_THEME_PREF).toBe("system");
+        expect(normalizeThemePref(undefined)).toBe("system");
+        expect(normalizeThemePref("purple")).toBe("system");
+        expect(normalizeThemePref(true)).toBe("system");
         expect(normalizeThemePref("dark")).toBe("dark");
         expect(normalizeThemePref("system")).toBe("system");
     });
@@ -80,7 +80,8 @@ describe("theme preference helpers", () => {
     it("resolves explicit preferences regardless of the OS", () => {
         expect(resolveTheme("light", true)).toBe("light");
         expect(resolveTheme("dark", false)).toBe("dark");
-        expect(resolveTheme(undefined, true)).toBe("light");
+        expect(resolveTheme(undefined, true)).toBe("dark");
+        expect(resolveTheme(undefined, false)).toBe("light");
     });
 
     it("resolves system to light when matchMedia is unavailable", () => {
@@ -162,9 +163,12 @@ describe("index.html / index.css consistency", () => {
         const scriptSrc = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
         const runHeadScript = () => new Function(scriptSrc)();
 
-        it("defaults to light with no stored settings", () => {
+        it("defaults to system with no stored settings: light without matchMedia, OS with it", () => {
             runHeadScript();
             expect(document.documentElement.classList.contains("dark")).toBe(false);
+            installMatchMedia(true);
+            runHeadScript();
+            expect(document.documentElement.classList.contains("dark")).toBe(true);
         });
 
         it("applies dark from the stored settings (unreplaced namespace placeholder)", () => {
@@ -223,13 +227,13 @@ describe("readableOnDark", () => {
 });
 
 describe("Appearance setting and ThemeSync", () => {
-    it("is the first General setting, a System/Light/Dark select defaulting to light", () => {
+    it("is the first General setting, a System/Light/Dark select defaulting to system", () => {
         const general = SETTINGS_CATEGORIES.find((c) => c.name === "general");
         expect(general?.settings[0]).toBe("theme");
         const def = SETTINGS.find((s) => s.name === "theme");
         expect(def?.label).toBe("Appearance");
         expect(def?.type).toBe("select");
-        expect(def?.defaultValue).toBe("light");
+        expect(def?.defaultValue).toBe("system");
         expect(def?.items?.map((i) => i.value)).toEqual(["system", "light", "dark"]);
     });
 
@@ -246,15 +250,16 @@ describe("Appearance setting and ThemeSync", () => {
         return ref;
     }
 
-    it("applies the stored theme after load and resetSettings restores light", async () => {
+    it("applies the stored theme after load and resetSettings restores the system default", async () => {
         window.localStorage.setItem("keyboard-settings", JSON.stringify({ theme: "dark" }));
         const ctx = renderWithProvider();
         await waitFor(() => expect(ctx.current?.isLoaded).toBe(true));
         await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(true));
 
         act(() => ctx.current!.resetSettings());
+        // System default resolves to light in jsdom (no matchMedia).
         await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(false));
-        expect(ctx.current!.getSetting("theme")).toBe("light");
+        expect(ctx.current!.getSetting("theme")).toBe("system");
     });
 
     it("follows OS changes live while the preference is system", async () => {
